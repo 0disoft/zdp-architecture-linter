@@ -126,6 +126,8 @@ zdp-arch list services --architecture <path> [--repo <repo>] --json
 
 `--scope`는 세 값을 쓴다. `global`(기본)은 운영자산 신선도 진단을 포함한 모든 검사를 돈다. `structure`는 운영자산 신선도 진단만 빼고 모든 구조 검사를 돈다. `repository`는 전역 검사를 그대로 돌리면서 선택 저장소 검증을 더하고 운영자산 신선도 진단만 제외한다. `structure`는 `validate`·`normalize`·`diff`의 opt-in이고, `normalize`·`diff`는 `global|structure`만 받는다. scope 정의의 정본은 `zdp-architecture`의 `VALIDATION.md`와 `docs/40-architecture-linter-requirements.md`, 운영 정책 의미는 `docs/10-cost-model.md`·`docs/11-operations-observability.md`와 `adr/0069-separate-structural-and-operational-validation.md`다.
 
+선택한 검증기에서 예외가 발생하면 `ZDP-VALIDATOR-001` 오류 진단을 남기고 다른 검증기의 결과를 함께 반환한다. 진단의 `path`에는 실패한 규칙 ID가 들어간다. 이 오류는 `--severity warning`에서도 유지하며 종료 코드는 1이다. 카탈로그 사전 검사와 공통 입력 로딩은 규칙 실행 전에 수행한다.
+
 `compliance`는 선택한 저장소의 계약 선언, 정적 검증, 구현 증거, live 증거를 분리해 읽기 전용으로 보고한다. 정적 검증 통과만으로 구현 또는 live 상태를 추정하지 않으며, 해당 증거 어댑터가 없는 첫 버전은 두 상태를 `unknown`으로 반환한다. error diagnostic이나 `service.yaml` 누락은 report-only라는 이유로 성공 처리하지 않는다.
 
 ## 입력 원천

@@ -1,4 +1,5 @@
 import type { Diagnostic } from '../diagnostics.ts';
+import { VALIDATOR_FAILURE_RULE_ID } from '../validation-rule-runner.ts';
 
 const SERVICE_CONTRACT_FILE = 'service.yaml';
 
@@ -17,11 +18,14 @@ export function buildRepositoryServiceContractCatalog(value: unknown): {
 export function mapServiceCatalogDiagnosticsToRepositoryServiceContract(
   diagnostics: readonly Diagnostic[]
 ): readonly Diagnostic[] {
-  return diagnostics.map((diagnostic) => ({
-    ...diagnostic,
-    file: SERVICE_CONTRACT_FILE,
-    path: mapServiceCatalogPathToServiceContractPath(diagnostic.path)
-  }));
+  return diagnostics.map((diagnostic) => {
+    if (diagnostic.ruleId === VALIDATOR_FAILURE_RULE_ID) return diagnostic;
+    return {
+      ...diagnostic,
+      file: SERVICE_CONTRACT_FILE,
+      path: mapServiceCatalogPathToServiceContractPath(diagnostic.path)
+    };
+  });
 }
 
 function normalizeRepositoryServiceContract(

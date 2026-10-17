@@ -1,4 +1,5 @@
 import type { Diagnostic, DiagnosticSeverity } from './diagnostics.ts';
+import { VALIDATOR_FAILURE_RULE_ID } from './validation-rule-runner.ts';
 
 export const VALIDATION_RULE_GROUPS = [
   'schema',
@@ -57,6 +58,17 @@ const repositoryContractRule = <const T extends string>(input: {
   });
 
 export const VALIDATION_RULE_REGISTRY = [
+  defineRule({
+    id: 'validation.execution',
+    diagnosticCodes: [VALIDATOR_FAILURE_RULE_ID],
+    group: 'schema',
+    defaultSeverity: 'error',
+    sourceProof: ['src/validation-rule-runner.ts'],
+    appliesTo: ['selected validation rules'],
+    inputs: ['architecture'],
+    description: 'Report validators that could not complete while preserving independent diagnostics.',
+    alwaysRun: true
+  }),
   defineRule({
     id: 'catalog.schema-preflight',
     diagnosticCodes: ['ZDP-CATALOG-ID-001', 'ZDP-CATALOG-SHAPE-001', 'ZDP-POLICY-000', 'ZDP-REPO-001', 'ZDP-DATA-007', 'ZDP-EVENT-001', 'ZDP-PROVIDER-004', 'ZDP-OPS-ASSET-001', 'ZDP-OPS-ASSET-002', 'ZDP-SUPPORT-REGISTRY-001'],
@@ -842,7 +854,7 @@ export function filterDiagnosticsForSelection(
   }
 
   return diagnostics.filter((diagnostic) =>
-    selection.severities?.has(diagnostic.severity)
+    diagnostic.ruleId === VALIDATOR_FAILURE_RULE_ID || selection.severities?.has(diagnostic.severity)
   );
 }
 

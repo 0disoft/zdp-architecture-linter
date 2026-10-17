@@ -16,7 +16,8 @@ test.each([
   ['ZDP-SPLIT-001', ['catalog.splits']],
   ['ZDP-DATA-003', ['service.data-access', 'repository.service-references']],
   ['ZDP-MONEY-004', ['repository.contract.money-platform']],
-  ['ZDP-POLICY-000', ['catalog.schema-preflight']]
+  ['ZDP-POLICY-000', ['catalog.schema-preflight']],
+  ['ZDP-VALIDATOR-001', ['validation.execution']]
 ] as const)('explain and SARIF link %s to the same producer metadata', (code, ids) => {
   const diagnostic: Diagnostic = { ruleId: code, file: 'service.yaml', path: 'service', severity: 'error', message: 'Test diagnostic' };
   const validation = { diagnostics: [diagnostic] };

@@ -54,6 +54,7 @@ import {
 import { validateEventSchemaReferences } from './event-schema-validation.ts';
 import { validateFixtureExpectations } from './fixture-validation.ts';
 import { runTasksInOrder } from './ordered-task-runner.ts';
+import { runValidationRule, runValidationRuleAsync } from './validation-rule-runner.ts';
 import { withRepositoryFiles } from './repository-file-index.ts';
 import { validateRepositoryServiceFixtureExpectations } from './repository-service-fixture-validation.ts';
 import {
@@ -348,10 +349,12 @@ async function validateRepositoryContractRegistry(input: {
   );
   const groups = await runTasksInOrder<readonly Diagnostic[]>(
     selected.map((registration) => () =>
-      registration.validate({
-        repositoryRoot,
-        repositoryServiceContract: input.repositoryServiceContract
-      })
+      runValidationRuleAsync(registration.ruleId, () =>
+        registration.validate({
+          repositoryRoot,
+          repositoryServiceContract: input.repositoryServiceContract
+        })
+      )
     )
   );
   return groups.flat();
@@ -1006,7 +1009,7 @@ function runSelectedRule(
   ruleId: ValidationRuleId,
   validate: () => readonly Diagnostic[]
 ): readonly Diagnostic[] {
-  return isValidationRuleSelected(ruleId, selection) ? validate() : [];
+  return isValidationRuleSelected(ruleId, selection) ? runValidationRule(ruleId, validate) : [];
 }
 
 async function runSelectedRuleAsync(
@@ -1014,7 +1017,7 @@ async function runSelectedRuleAsync(
   ruleId: ValidationRuleId,
   validate: () => readonly Diagnostic[] | Promise<readonly Diagnostic[]>
 ): Promise<readonly Diagnostic[]> {
-  return isValidationRuleSelected(ruleId, selection) ? await validate() : [];
+  return isValidationRuleSelected(ruleId, selection) ? await runValidationRuleAsync(ruleId, validate) : [];
 }
 
 function mapRepositoryServiceDiagnostics(
