@@ -1,4 +1,4 @@
-import { readdir, readFile, stat } from 'node:fs/promises';
+import { readRepositoryText, repositoryFiles } from './repository-file-index.ts';
 import { join } from 'node:path';
 import type { Diagnostic } from './diagnostics.ts';
 
@@ -250,7 +250,7 @@ async function readPackageJson(
   let source: string;
 
   try {
-    source = await readFile(join(repositoryRoot, file), 'utf8');
+    source = await readRepositoryText(repositoryRoot, file);
   } catch (error) {
     if (!isMissingPathError(error)) {
       throw error;
@@ -329,7 +329,6 @@ function validatePackageBin(
 async function discoverPackageJsonFiles(
   repositoryRoot: string
 ): Promise<readonly string[]> {
-  const packagesRoot = join(repositoryRoot, 'packages');
   const files: string[] = [];
 
   let entries: ReadonlyArray<{
@@ -337,9 +336,7 @@ async function discoverPackageJsonFiles(
     isDirectory(): boolean;
   }>;
   try {
-    entries = await readdir(packagesRoot, {
-      withFileTypes: true
-    });
+    entries = await repositoryFiles(repositoryRoot).readDirectory('packages');
   } catch (error) {
     if (isMissingPathError(error)) {
       return files;
@@ -354,7 +351,7 @@ async function discoverPackageJsonFiles(
 
     const file = `packages/${entry.name}/package.json`;
     try {
-      const info = await stat(join(repositoryRoot, file));
+      const info = await repositoryFiles(repositoryRoot).stat(file);
       if (info.isFile()) {
         files.push(file);
       }
@@ -373,7 +370,7 @@ async function validateRequiredFile(
   file: string
 ): Promise<readonly Diagnostic[]> {
   try {
-    const info = await stat(join(repositoryRoot, file));
+    const info = await repositoryFiles(repositoryRoot).stat(file);
 
     if (info.isFile()) {
       return [];
@@ -399,7 +396,7 @@ async function validatePackageScripts(
   let source: string;
 
   try {
-    source = await readFile(join(repositoryRoot, 'package.json'), 'utf8');
+    source = await readRepositoryText(repositoryRoot, 'package.json');
   } catch (error) {
     if (!isMissingPathError(error)) {
       throw error;
@@ -467,7 +464,7 @@ async function validateSourceIncludes(input: {
   let source: string;
 
   try {
-    source = await readFile(join(input.repositoryRoot, input.file), 'utf8');
+    source = await readRepositoryText(input.repositoryRoot, input.file);
   } catch (error) {
     if (!isMissingPathError(error)) {
       throw error;

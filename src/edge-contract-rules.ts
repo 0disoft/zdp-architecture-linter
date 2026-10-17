@@ -1,5 +1,4 @@
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { readRepositoryText } from './repository-file-index.ts';
 import { parse } from 'yaml';
 import type { Diagnostic } from './diagnostics.ts';
 
@@ -198,7 +197,7 @@ async function readRequiredYamlContract(
   let source: string;
 
   try {
-    source = await readFile(join(repositoryRoot, file), 'utf8');
+    source = await readRepositoryText(repositoryRoot, file);
   } catch (error) {
     if (isMissingPathError(error)) {
       return {
@@ -246,7 +245,7 @@ async function readRequiredTextFile(
 }> {
   try {
     return {
-      source: await readFile(join(repositoryRoot, file), 'utf8'),
+      source: await readRepositoryText(repositoryRoot, file),
       diagnostics: []
     };
   } catch (error) {

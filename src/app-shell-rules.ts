@@ -1,5 +1,4 @@
-import { readdir, readFile, stat } from 'node:fs/promises';
-import { join, relative } from 'node:path';
+import { collectRepositoryFiles, readRepositoryText, repositoryFiles } from './repository-file-index.ts';
 import { parse } from 'yaml';
 import type { Diagnostic } from './diagnostics.ts';
 
@@ -201,7 +200,7 @@ async function validateRequiredFile(
   file: string
 ): Promise<readonly Diagnostic[]> {
   try {
-    const info = await stat(join(repositoryRoot, file));
+    const info = await repositoryFiles(repositoryRoot).stat(file);
 
     if (info.isFile()) {
       return [];
@@ -231,7 +230,7 @@ async function readRequiredYamlContract(
   let source: string;
 
   try {
-    source = await readFile(join(repositoryRoot, file), 'utf8');
+    source = await readRepositoryText(repositoryRoot, file);
   } catch (error) {
     if (isMissingPathError(error)) {
       return {
@@ -608,7 +607,7 @@ async function validateCiWorkflowIncludes(
   let source: string;
 
   try {
-    source = await readFile(join(repositoryRoot, '.github/workflows/ci.yml'), 'utf8');
+    source = await readRepositoryText(repositoryRoot, '.github/workflows/ci.yml');
   } catch (error) {
     if (isMissingPathError(error)) {
       return [];
@@ -670,8 +669,7 @@ async function validateSourceBoundaries(
   repositoryRoot: string,
   appShellContract: unknown | null
 ): Promise<readonly Diagnostic[]> {
-  const sourceRoot = join(repositoryRoot, 'src');
-  const sourceFiles = await listSourceFiles(sourceRoot);
+  const sourceFiles = await collectRepositoryFiles(repositoryRoot, 'src', isSourceFile);
   const diagnostics: Diagnostic[] = [];
   const allowedRoutes = readStringArrayPath(
     readRecordPath(appShellContract, 'auth_route_promotion'),
@@ -679,8 +677,8 @@ async function validateSourceBoundaries(
   );
 
   for (const file of sourceFiles) {
-    const source = await readFile(file, 'utf8');
-    const relativePath = relative(repositoryRoot, file).replaceAll('\\', '/');
+    const source = await readRepositoryText(repositoryRoot, file);
+    const relativePath = file;
 
     if (isBlockedAuthRoutePath(relativePath, allowedRoutes)) {
       diagnostics.push(
@@ -745,39 +743,6 @@ function sourceRouteTemplate(path: string): string | null {
     return parameter === null ? segment : `{${parameter[1]}}`;
   });
   return `/${routeSegments.join('/')}`;
-}
-
-async function listSourceFiles(root: string): Promise<readonly string[]> {
-  let entries;
-
-  try {
-    entries = await readdir(root, { withFileTypes: true });
-  } catch (error) {
-    if (isMissingPathError(error)) {
-      return [];
-    }
-
-    throw error;
-  }
-
-  const files: string[] = [];
-
-  for (const entry of entries) {
-    const path = join(root, entry.name);
-
-    if (entry.isDirectory()) {
-      files.push(...(await listSourceFiles(path)));
-      continue;
-    }
-
-    if (!entry.isFile() || !isSourceFile(path)) {
-      continue;
-    }
-
-    files.push(path);
-  }
-
-  return files;
 }
 
 function isSourceFile(path: string): boolean {

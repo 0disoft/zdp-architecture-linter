@@ -1,5 +1,4 @@
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { readRepositoryText } from './repository-file-index.ts';
 import { parse } from 'yaml';
 import type { Diagnostic } from './diagnostics.ts';
 
@@ -1208,7 +1207,7 @@ async function readRequiredYamlContract(
   readonly diagnostics: readonly Diagnostic[];
 }> {
   try {
-    const source = await readFile(join(repositoryRoot, relativePath), 'utf8');
+    const source = await readRepositoryText(repositoryRoot, relativePath);
 
     return {
       value: parse(source) as unknown,

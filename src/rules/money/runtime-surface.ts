@@ -1,5 +1,4 @@
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { readRepositoryText } from '../../repository-file-index.ts';
 import type { Diagnostic } from '../../diagnostics.ts';
 import {
   createMoneyDiagnostic,
@@ -483,7 +482,7 @@ async function readOptionalTextFile(
 }> {
   try {
     return {
-      source: await readFile(join(repositoryRoot, file), 'utf8'),
+      source: await readRepositoryText(repositoryRoot, file),
       diagnostics: []
     };
   } catch (error) {

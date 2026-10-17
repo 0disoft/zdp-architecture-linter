@@ -1,5 +1,4 @@
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { readRepositoryText } from './repository-file-index.ts';
 import type { Diagnostic } from './diagnostics.ts';
 
 const RULE_ID = 'ZDP-AI-INFERENCE-REPO-001';
@@ -19,11 +18,11 @@ export async function validateRepositoryAiInferenceContract(input: {
   if (input.repositoryRoot === undefined || readPath(input.repositoryServiceContract, 'service.repo') !== 'zdp-ai-inference') return [];
   const diagnostics: Diagnostic[] = [];
   for (const file of REQUIRED_FILES) {
-    try { await readFile(join(input.repositoryRoot, file), 'utf8'); }
+    try { await readRepositoryText(input.repositoryRoot, file); }
     catch { diagnostics.push(diagnostic(file, '', `Required inference contract file is missing: ${file}`)); }
   }
   let contract: unknown;
-  try { contract = JSON.parse(await readFile(join(input.repositoryRoot, FILE), 'utf8')); }
+  try { contract = JSON.parse(await readRepositoryText(input.repositoryRoot, FILE)); }
   catch { return [...diagnostics, diagnostic(FILE, '', 'Consumed inference contract must be valid JSON.')]; }
   if (!isRecord(contract)) return [...diagnostics, diagnostic(FILE, '', 'Consumed inference contract must be an object.')];
   require(contract.schemaVersion === 'zdp.ai-inference.consumed-contracts/v1', 'schemaVersion', 'Consumed contract schema version must remain v1.', diagnostics);

@@ -1,5 +1,4 @@
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { readRepositoryText } from './repository-file-index.ts';
 import { parse as parseYaml } from 'yaml';
 import type { Diagnostic } from './diagnostics.ts';
 
@@ -208,7 +207,7 @@ async function readRequired(
   diagnostics: Diagnostic[]
 ): Promise<string | null> {
   try {
-    return await readFile(join(root, file), 'utf8');
+    return await readRepositoryText(root, file);
   } catch {
     diagnostics.push(diagnostic(file, 'repository.root', `Required review contract file is missing: ${file}`));
     return null;

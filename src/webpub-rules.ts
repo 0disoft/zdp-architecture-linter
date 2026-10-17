@@ -1,5 +1,4 @@
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { readRepositoryText } from './repository-file-index.ts';
 import type { Diagnostic } from './diagnostics.ts';
 
 const WEBPUB_CONTRACT_FILE = 'webpub.toml';
@@ -209,7 +208,7 @@ async function readOptionalWebpubContract(
   repositoryRoot: string
 ): Promise<string | null> {
   try {
-    return await readFile(join(repositoryRoot, WEBPUB_CONTRACT_FILE), 'utf8');
+    return await readRepositoryText(repositoryRoot, WEBPUB_CONTRACT_FILE);
   } catch (error) {
     if (isMissingPathError(error)) {
       return null;
@@ -819,7 +818,7 @@ async function readOptionalTextFile(
   file: string
 ): Promise<string | null> {
   try {
-    return await readFile(join(repositoryRoot, file), 'utf8');
+    return await readRepositoryText(repositoryRoot, file);
   } catch (error) {
     if (isMissingPathError(error)) {
       return null;

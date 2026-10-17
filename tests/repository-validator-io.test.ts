@@ -12,6 +12,8 @@ import { validateRepositoryI18nContract } from '../src/xcut-i18n-rules.ts';
 import { validateRepositoryColorContract } from '../src/xcut-color-rules.ts';
 import { validateRepositoryA11yContract } from '../src/xcut-a11y-rules.ts';
 import { validateRepositoryPerformanceContract } from '../src/xcut-perf-rules.ts';
+import { validateRepositoryCoreContract } from '../src/core-contract-rules.ts';
+import { validateRepositoryBaselineFiles } from '../src/repository-baseline-rules.ts';
 
 test('registry rules share service content and overlapping trees without changing diagnostics', async () => {
   const contract = { service: { id: 'test', repo: 'test' }, domain: { user_facing: true, public_api: true }, runtime: { framework: 'astro' } };
@@ -61,6 +63,22 @@ test('cross-cutting rules reject an escaping contract directory even when called
       await writeFile(join(outside, 'contract.json'), '{}');
       await symlink(outside, join(repositoryRoot, 'contracts'), process.platform === 'win32' ? 'junction' : 'dir');
       await expect(validateRepositoryTimeContract({ repositoryRoot, repositoryServiceContract: {} })).rejects.toThrow('outside the selected root');
+    } finally { await rm(outside, { recursive: true, force: true }); }
+  });
+});
+
+test('core contracts and baseline metadata enforce the same selected root', async () => {
+  await withArchitectureFiles(createMinimalArchitectureFiles({ 'repo/service.yaml': '{}' }), async ({ repositoryRoot }) => {
+    const outside = await mkdtemp(join(tmpdir(), 'zdp-core-outside-'));
+    try {
+      await writeFile(join(outside, 'core-boundaries.yaml'), '{}');
+      const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+      await symlink(outside, join(repositoryRoot, 'contracts'), linkType);
+      await symlink(outside, join(repositoryRoot, '.editorconfig'), linkType);
+      await expect(validateRepositoryCoreContract({
+        repositoryRoot, repositoryServiceContract: { service: { repo: 'zdp-core-platform' } }
+      })).rejects.toThrow('outside the selected root');
+      await expect(validateRepositoryBaselineFiles(repositoryRoot)).rejects.toThrow('outside the selected root');
     } finally { await rm(outside, { recursive: true, force: true }); }
   });
 });

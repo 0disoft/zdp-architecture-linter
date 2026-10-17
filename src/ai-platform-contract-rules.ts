@@ -1,5 +1,4 @@
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { readRepositoryText } from './repository-file-index.ts';
 import type { Diagnostic } from './diagnostics.ts';
 import { validateAiPlatformContractFiles } from './ai-platform-schema-contract-rules.ts';
 
@@ -46,7 +45,7 @@ export async function validateRepositoryAiPlatformContract(input: {
 
   let value: unknown;
   try {
-    value = JSON.parse(await readFile(join(input.repositoryRoot, CONTRACT_FILE), 'utf8'));
+    value = JSON.parse(await readRepositoryText(input.repositoryRoot, CONTRACT_FILE));
   } catch (error) {
     return [
       diagnostic(

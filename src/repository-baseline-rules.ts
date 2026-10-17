@@ -1,4 +1,4 @@
-import { readFile, stat } from 'node:fs/promises';
+import { readRepositoryText, repositoryFiles } from './repository-file-index.ts';
 import { join } from 'node:path';
 import type { Diagnostic } from './diagnostics.ts';
 import type {
@@ -97,7 +97,7 @@ export async function validateRepositoryBaselineFiles(
   const diagnostics: Diagnostic[] = [];
 
   for (const fileName of REPOSITORY_BASELINE_REQUIRED_FILES) {
-    if (await isRegularFile(join(repositoryRoot, fileName))) {
+    if (await repositoryFiles(repositoryRoot).isFile(fileName)) {
       continue;
     }
 
@@ -188,7 +188,7 @@ async function validateLabRootMarkdown(
     return [];
   }
 
-  if (await isRegularFile(join(repositoryRoot, EXPERIMENT_FILE))) {
+  if (await repositoryFiles(repositoryRoot).isFile(EXPERIMENT_FILE)) {
     return [];
   }
 
@@ -216,7 +216,7 @@ async function validatePackageToolingRootMarkdown(
   const diagnostics: Diagnostic[] = [];
 
   for (const fileName of [CONTRIBUTING_FILE, CHANGELOG_FILE] as const) {
-    if (await isRegularFile(join(repositoryRoot, fileName))) {
+    if (await repositoryFiles(repositoryRoot).isFile(fileName)) {
       continue;
     }
 
@@ -310,7 +310,7 @@ async function validateConditionalMarkdownFile(input: {
   readonly ruleId: string;
   readonly message: string;
 }): Promise<readonly Diagnostic[]> {
-  if (await isRegularFile(join(input.repositoryRoot, input.fileName))) {
+  if (await repositoryFiles(input.repositoryRoot).isFile(input.fileName)) {
     return [];
   }
 
@@ -330,7 +330,7 @@ async function validateRequiredTextSnippets(
   fileName: string,
   snippets: readonly string[]
 ): Promise<readonly Diagnostic[]> {
-  const content = await readOptionalTextFile(join(repositoryRoot, fileName));
+  const content = await readOptionalTextFile(repositoryRoot, fileName);
 
   if (content === null) {
     return [];
@@ -352,18 +352,6 @@ async function validateRequiredTextSnippets(
   );
 }
 
-async function isRegularFile(path: string): Promise<boolean> {
-  try {
-    return (await stat(path)).isFile();
-  } catch (error) {
-    if (isMissingPathError(error)) {
-      return false;
-    }
-
-    throw error;
-  }
-}
-
 function isMissingPathError(error: unknown): boolean {
   return (
     error instanceof Error &&
@@ -372,9 +360,9 @@ function isMissingPathError(error: unknown): boolean {
   );
 }
 
-async function readOptionalTextFile(path: string): Promise<string | null> {
+async function readOptionalTextFile(root: string, path: string): Promise<string | null> {
   try {
-    return await readFile(path, 'utf8');
+    return await readRepositoryText(root, path);
   } catch (error) {
     if (isMissingPathError(error)) {
       return null;

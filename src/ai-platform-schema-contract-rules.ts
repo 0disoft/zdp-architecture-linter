@@ -1,5 +1,4 @@
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { readRepositoryText } from './repository-file-index.ts';
 import Ajv2020, { type AnySchema, type ValidateFunction } from 'ajv/dist/2020.js';
 import type { Diagnostic } from './diagnostics.ts';
 
@@ -552,7 +551,7 @@ function validateCodingAgentBaselineValue(value: unknown): readonly Diagnostic[]
 
 async function readJson(root: string, file: string, diagnostics: Diagnostic[]): Promise<unknown | null> {
   try {
-    return JSON.parse(await readFile(join(root, file), 'utf8'));
+    return JSON.parse(await readRepositoryText(root, file));
   } catch (error) {
     diagnostics.push(
       diagnostic(
