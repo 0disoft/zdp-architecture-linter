@@ -1852,7 +1852,7 @@ test('fails closed when run mode has no base URL', () => {
   const moneyTarget = 'money-api';
   const connectorsTarget = 'connectors-platform';
   const structuredBlockerTest = 'rejects blocked production conditions without enforcement owners';
-  return [
+  expect([
     reason,
     securityTarget,
     infraTarget,

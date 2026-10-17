@@ -38,6 +38,16 @@ test('comments and unrelated objects cannot provide required envelope fields', a
   });
 });
 
+test.each([
+  'export interface ErrorEnvelope { error: { code: string; message: string; request_id: string } }',
+  'type Payload = {code: string; message: string; request_id: string}; export type ErrorEnvelope = {error: Payload};',
+  'export const error_envelope = {code: codeValue, message: textValue, request_id: requestId};'
+])('preserves valid TypeScript contract shapes: %s', async source => {
+  await withRepositoryRoot({ 'contracts/error-envelope.ts': source }, async repositoryRoot => {
+    expect(await validateRepositoryErrorEnvelopeContract({ repositoryRoot, repositoryServiceContract: {} })).toEqual([]);
+  });
+});
+
 test('reports malformed and cyclic contracts as file diagnostics and continues other files', async () => {
   await withRepositoryRoot({
     'contracts/broken.yaml': 'value: [',

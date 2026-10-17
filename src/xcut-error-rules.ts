@@ -92,7 +92,10 @@ function validateErrorContractSource(input: {
     if (!(error instanceof ContractParseError)) throw error;
     return [createErrorEnvelopeDiagnostic({ file: input.file, path: 'document', message: error.message })];
   }
-  const envelopeFields = analysis.fields.filter(field => /^(?:error|error_envelope|error_response|ErrorEnvelope)$/.test(field.key));
+  const envelopeFields = [
+    ...analysis.fields.filter(field => /^(?:error|error_envelope|error_response|ErrorEnvelope)$/.test(field.key)),
+    ...analysis.bindings.filter(field => /^(?:error_envelope|error_response|ErrorEnvelope)$/.test(field.key))
+  ];
   const declaresErrorContract = !basename(input.file).toLowerCase().includes('catalog') &&
     (isErrorContractFileName(input.file) || envelopeFields.length > 0);
   if ((!input.repositoryDeclaresPublicApi && !declaresErrorContract) ||
@@ -112,6 +115,7 @@ function validateErrorContractSource(input: {
   const missing = new Set<string>();
   if (envelopeFields.length === 0) missing.add('`error`');
   const roots = envelopeFields.length ? envelopeFields.map(field => field.value) : analysis.roots;
+  if (roots.length === 0) for (const name of ['code', 'message', 'request_id']) missing.add('`' + name + '`');
   for (const root of roots) {
     const declared = declaredEnvelopeFields(root);
     for (const name of ['code', 'message', 'request_id']) if (!declared.has(name)) missing.add('`' + name + '`');

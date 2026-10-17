@@ -127,7 +127,7 @@ domain:
     );
   });
 
-  test('fails literal UI labels in contract files without nearby message keys', async () => {
+  test('fails literal UI labels in contract files without message keys in the same object', async () => {
     await withRepositoryRoot(
       {
         'service.yaml': `
