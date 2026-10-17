@@ -1,4 +1,5 @@
 import type { ArchitectureCatalogs } from './catalog-loader.ts';
+import { lazyValues } from './lazy-values.ts';
 import {
   buildArchitectureGraphEdges,
   type ArchitectureGraphEdge
@@ -59,6 +60,18 @@ export interface ArchitectureGraphIndexes {
   readonly dataClasses: DataClassIndex;
   readonly events: EventIndex;
   readonly externalProviders: ExternalProviderIndex;
+}
+
+/** Indexes are shared independently of graph nodes and edges. */
+export function createArchitectureGraphIndexes(catalogs: ArchitectureCatalogs): ArchitectureGraphIndexes {
+  return lazyValues({
+    repositories: () => buildRepositoryIndex(catalogs.repositories),
+    services: () => buildServiceIndex(catalogs.services),
+    datastores: () => buildDatastoreIndex(catalogs.datastores),
+    dataClasses: () => buildDataClassIndex(catalogs.dataClasses),
+    events: () => buildEventIndex(catalogs.events),
+    externalProviders: () => buildExternalProviderIndex(catalogs.externalProviders)
+  });
 }
 
 export interface ArchitectureGraphNodes {
@@ -140,20 +153,14 @@ export interface ExternalProviderGraphNode {
 export function buildArchitectureGraph(input: {
   readonly catalogs: ArchitectureCatalogs;
   readonly repositoryServiceContract?: unknown | null;
+  readonly indexes?: ArchitectureGraphIndexes;
 }): ArchitectureGraph {
   const repositoryServiceContractCatalog =
     input.repositoryServiceContract === undefined ||
     input.repositoryServiceContract === null
       ? null
       : buildRepositoryServiceContractCatalog(input.repositoryServiceContract);
-  const indexes = {
-    repositories: buildRepositoryIndex(input.catalogs.repositories),
-    services: buildServiceIndex(input.catalogs.services),
-    datastores: buildDatastoreIndex(input.catalogs.datastores),
-    dataClasses: buildDataClassIndex(input.catalogs.dataClasses),
-    events: buildEventIndex(input.catalogs.events),
-    externalProviders: buildExternalProviderIndex(input.catalogs.externalProviders)
-  };
+  const indexes = input.indexes ?? createArchitectureGraphIndexes(input.catalogs);
 
   return {
     catalogs: input.catalogs,

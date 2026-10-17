@@ -23,6 +23,37 @@ const EMPTY_CATALOGS: ArchitectureCatalogs = {
 };
 
 describe('validation context', () => {
+  test('builds only requested indexes without loading service contracts or graph data', () => {
+    let repositoryReads = 0;
+    const catalogs = {
+      ...EMPTY_CATALOGS,
+      get repositories() { repositoryReads++; return EMPTY_CATALOGS.repositories; },
+      get services(): ArchitectureCatalogs['services'] { throw new Error('Unused service index'); }
+    };
+    const context = createValidationContext({
+      architectureRoot: '/architecture', repositoryRoot: '/unread-repository',
+      catalogSchemaPreflight: { catalogs, validation: { diagnostics: [] } }
+    });
+    const indexes = context.getIndexes();
+    expect(repositoryReads).toBe(0);
+    expect(indexes.repositories.byName.size).toBe(0);
+    expect(indexes.repositories).toBe(indexes.repositories);
+    expect(repositoryReads).toBe(1);
+  });
+
+  test('reuses indexes prepared before a full graph request', async () => {
+    const context = createValidationContext({
+      architectureRoot: '/architecture',
+      catalogSchemaPreflight: { catalogs: EMPTY_CATALOGS, validation: { diagnostics: [] } }
+    });
+    const indexes = context.getIndexes();
+    const repositories = indexes.repositories;
+    const graph = await context.getGraph();
+    expect(graph.indexes).toBe(indexes);
+    expect(graph.indexes.repositories).toBe(repositories);
+    expect(await context.getGraph()).toBe(graph);
+  });
+
   test('memoizes the repository service contract and graph for concurrent consumers', async () => {
     const repositoryRoot = await mkdtemp(
       join(tmpdir(), 'zdp-validation-context-')

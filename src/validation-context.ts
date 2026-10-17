@@ -1,4 +1,4 @@
-import { buildArchitectureGraph, type ArchitectureGraph } from './architecture-graph.ts';
+import { buildArchitectureGraph, createArchitectureGraphIndexes, type ArchitectureGraph, type ArchitectureGraphIndexes } from './architecture-graph.ts';
 import { registerArchitectureCatalogSourceRoot } from './architecture-source-root.ts';
 import type { ArchitectureCatalogs } from './catalog-loader.ts';
 import {
@@ -28,6 +28,7 @@ export interface ValidationContext {
   readonly catalogSchemaPreflight: ArchitectureCatalogSchemaPreflight;
   readonly catalogs: ArchitectureCatalogs;
   readonly getRepositoryServiceContract: () => Promise<RepositoryServiceContract | null>;
+  readonly getIndexes: () => ArchitectureGraphIndexes;
   readonly getGraph: () => Promise<ArchitectureGraph>;
 }
 
@@ -51,6 +52,7 @@ export function createValidationContext(input: CreateValidationContextInput): Va
     input.repositoryServiceContract === undefined ? undefined : Promise.resolve(input.repositoryServiceContract);
   let graphPromise: Promise<ArchitectureGraph> | undefined;
   const catalogs = input.catalogSchemaPreflight.catalogs;
+  const indexes = createArchitectureGraphIndexes(catalogs);
   registerArchitectureCatalogSourceRoot(catalogs, input.architectureRoot);
   const getRepositoryServiceContract = (): Promise<RepositoryServiceContract | null> =>
     (repositoryServiceContractPromise ??= input.repositoryRoot === undefined ? Promise.resolve(null) : withRepositoryFiles(repositoryFiles, () => loadRepositoryServiceContract(input.repositoryRoot!)));
@@ -64,12 +66,12 @@ export function createValidationContext(input: CreateValidationContextInput): Va
         });
       }
       const repositoryServiceContract = await getRepositoryServiceContract();
-      return buildArchitectureGraph({ catalogs, repositoryServiceContract: repositoryServiceContract?.value ?? null });
+      return buildArchitectureGraph({ catalogs, indexes, repositoryServiceContract: repositoryServiceContract?.value ?? null });
     });
     return graphPromise;
   };
   return {
     architectureRoot: input.architectureRoot, repositoryRoot: input.repositoryRoot, repositoryFiles,
-    catalogSchemaPreflight: input.catalogSchemaPreflight, catalogs, getRepositoryServiceContract, getGraph
+    catalogSchemaPreflight: input.catalogSchemaPreflight, catalogs, getRepositoryServiceContract, getIndexes: () => indexes, getGraph
   };
 }
