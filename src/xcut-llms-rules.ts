@@ -1,5 +1,5 @@
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { isMissingPathError } from './contract-value-helpers.ts';
+import { readRepositoryText } from './repository-file-index.ts';
 import type { Diagnostic } from './diagnostics.ts';
 
 const LLMS_RULE_ID = 'ZDP-XCUT-LLMS-001';
@@ -87,7 +87,7 @@ async function readOptionalTextFile(
   relativePath: string
 ): Promise<string | null> {
   try {
-    return await readFile(join(repositoryRoot, relativePath), 'utf8');
+    return await readRepositoryText(repositoryRoot, relativePath);
   } catch (error) {
     if (isMissingPathError(error)) {
       return null;
@@ -109,12 +109,4 @@ function createLlmsDiagnostic(input: {
     path: input.path,
     message: input.message
   };
-}
-
-function isMissingPathError(error: unknown): boolean {
-  return (
-    error instanceof Error &&
-    'code' in error &&
-    (error as { readonly code?: unknown }).code === 'ENOENT'
-  );
 }

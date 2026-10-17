@@ -1,5 +1,5 @@
-import { readdir, readFile, stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { readPath as readValueAtPath } from './contract-value-helpers.ts';
+import { readRepositoryText, repositoryFiles, collectRepositoryFiles, hasFileExtension } from './repository-file-index.ts';
 import type { Diagnostic } from './diagnostics.ts';
 
 const MESSAGE_KEY_RULE_ID = 'ZDP-XCUT-I18N-001';
@@ -32,17 +32,6 @@ const REVIEWED_FILE_EXTENSIONS = [
   '.tsx'
 ] as const;
 
-const IGNORED_DIRECTORY_NAMES = new Set([
-  '.git',
-  '.astro',
-  '.svelte-kit',
-  'coverage',
-  'dist',
-  'node_modules',
-  'storybook-static',
-  'target'
-]);
-
 const MESSAGE_KEY_CONTRACT_PATTERN =
   /\b(?:message[_ -]?keys?|message key contract|i18n contract|localization catalog|check:localization|@zdp\/i18n-contract|platform-localization|zdp-platform-localization)\b/i;
 const ACTIVE_LOCALE_DECLARATION_PATTERN =
@@ -64,7 +53,7 @@ export async function validateRepositoryI18nContract(input: {
   const sources = await Promise.all(
     files.map(async (file) => ({
       file,
-      source: await readFile(join(input.repositoryRoot, file), 'utf8')
+      source: await readRepositoryText(input.repositoryRoot, file)
     }))
   );
   const combinedSource = sources.map(({ source }) => source).join('\n');
@@ -179,60 +168,20 @@ async function collectI18nContractFiles(
   const rootFiles = (
     await Promise.all(
       ROOT_I18N_CONTRACT_FILES.map(async (file) =>
-        (await isFile(join(repositoryRoot, file))) ? [file] : []
+        (await repositoryFiles(repositoryRoot).isFile(file)) ? [file] : []
       )
     )
   ).flat();
   const directoryFiles = (
     await Promise.all(
       I18N_CONTRACT_DIRECTORIES.map((directory) =>
-        collectFilesFromDirectory(repositoryRoot, directory)
+        collectRepositoryFiles(repositoryRoot, directory, path => hasFileExtension(path, REVIEWED_FILE_EXTENSIONS))
       )
     )
   ).flat();
 
   return [...rootFiles, ...directoryFiles].sort((left, right) =>
     left.localeCompare(right)
-  );
-}
-
-async function collectFilesFromDirectory(
-  repositoryRoot: string,
-  relativeDirectory: string
-): Promise<readonly string[]> {
-  const absoluteDirectory = join(repositoryRoot, relativeDirectory);
-
-  if (!(await isDirectory(absoluteDirectory))) {
-    return [];
-  }
-
-  const entries = await readdir(absoluteDirectory, { withFileTypes: true });
-  const files: string[] = [];
-
-  for (const entry of entries) {
-    const relativePath = `${relativeDirectory}/${entry.name}`;
-
-    if (entry.isDirectory()) {
-      if (!IGNORED_DIRECTORY_NAMES.has(entry.name)) {
-        files.push(...(await collectFilesFromDirectory(repositoryRoot, relativePath)));
-      }
-
-      continue;
-    }
-
-    if (entry.isFile() && hasReviewedExtension(entry.name)) {
-      files.push(relativePath);
-    }
-  }
-
-  return files;
-}
-
-function hasReviewedExtension(fileName: string): boolean {
-  const normalized = fileName.toLowerCase();
-
-  return REVIEWED_FILE_EXTENSIONS.some((extension) =>
-    normalized.endsWith(extension)
   );
 }
 
@@ -249,40 +198,6 @@ function readBooleanAtPath(
   return typeof candidate === 'boolean' ? candidate : null;
 }
 
-function readValueAtPath(value: unknown, path: readonly string[]): unknown {
-  return path.reduce<unknown>((current, segment) => {
-    if (!isRecord(current)) {
-      return undefined;
-    }
-
-    return current[segment];
-  }, value);
-}
-
-async function isFile(path: string): Promise<boolean> {
-  try {
-    return (await stat(path)).isFile();
-  } catch (error) {
-    if (isMissingPathError(error)) {
-      return false;
-    }
-
-    throw error;
-  }
-}
-
-async function isDirectory(path: string): Promise<boolean> {
-  try {
-    return (await stat(path)).isDirectory();
-  } catch (error) {
-    if (isMissingPathError(error)) {
-      return false;
-    }
-
-    throw error;
-  }
-}
-
 function createI18nDiagnostic(input: {
   readonly ruleId: typeof MESSAGE_KEY_RULE_ID | typeof ACTIVE_LOCALE_RULE_ID;
   readonly file: string;
@@ -296,16 +211,4 @@ function createI18nDiagnostic(input: {
     path: input.path,
     message: input.message
   };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function isMissingPathError(error: unknown): boolean {
-  return (
-    error instanceof Error &&
-    'code' in error &&
-    (error as { readonly code?: unknown }).code === 'ENOENT'
-  );
 }

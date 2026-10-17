@@ -1,5 +1,6 @@
-import { readdir, stat } from 'node:fs/promises';
-import { extname, join } from 'node:path';
+import { readPath as readValueAtPath } from './contract-value-helpers.ts';
+import { repositoryFiles, collectRepositoryFiles } from './repository-file-index.ts';
+import { extname } from 'node:path';
 import type { Diagnostic } from './diagnostics.ts';
 
 const ASSET_RULE_ID = 'ZDP-XCUT-ASSET-001';
@@ -14,17 +15,6 @@ const ASSET_DIRECTORIES = [
   'src/content',
   'src/lib/assets'
 ] as const;
-
-const IGNORED_DIRECTORY_NAMES = new Set([
-  '.git',
-  '.astro',
-  '.svelte-kit',
-  'coverage',
-  'dist',
-  'node_modules',
-  'storybook-static',
-  'target'
-]);
 
 const ORIGINAL_SOURCE_EXTENSIONS = new Set([
   '.ai',
@@ -72,7 +62,7 @@ export async function validateRepositoryAssetContract(input: {
 
   for (const file of files) {
     const extension = extname(file).toLowerCase();
-    const fileStat = await stat(join(input.repositoryRoot, file));
+    const fileStat = await repositoryFiles(input.repositoryRoot).stat(file);
 
     if (ORIGINAL_SOURCE_EXTENSIONS.has(extension)) {
       diagnostics.push(
@@ -129,7 +119,7 @@ async function collectAssetFiles(
   const files = (
     await Promise.all(
       ASSET_DIRECTORIES.map((directory) =>
-        collectFilesFromDirectory(repositoryRoot, directory)
+        collectRepositoryFiles(repositoryRoot, directory, isReviewedAssetFile)
       )
     )
   ).flat();
@@ -137,38 +127,6 @@ async function collectAssetFiles(
   return Array.from(new Set(files)).sort((left, right) =>
     left.localeCompare(right)
   );
-}
-
-async function collectFilesFromDirectory(
-  repositoryRoot: string,
-  relativeDirectory: string
-): Promise<readonly string[]> {
-  const absoluteDirectory = join(repositoryRoot, relativeDirectory);
-
-  if (!(await isDirectory(absoluteDirectory))) {
-    return [];
-  }
-
-  const entries = await readdir(absoluteDirectory, { withFileTypes: true });
-  const files: string[] = [];
-
-  for (const entry of entries) {
-    const relativePath = `${relativeDirectory}/${entry.name}`;
-
-    if (entry.isDirectory()) {
-      if (!IGNORED_DIRECTORY_NAMES.has(entry.name)) {
-        files.push(...(await collectFilesFromDirectory(repositoryRoot, relativePath)));
-      }
-
-      continue;
-    }
-
-    if (entry.isFile() && isReviewedAssetFile(relativePath)) {
-      files.push(relativePath);
-    }
-  }
-
-  return files;
 }
 
 function isReviewedAssetFile(file: string): boolean {
@@ -199,28 +157,6 @@ function readStringAtPath(
   return typeof candidate === 'string' ? candidate : null;
 }
 
-function readValueAtPath(value: unknown, path: readonly string[]): unknown {
-  return path.reduce<unknown>((current, segment) => {
-    if (!isRecord(current)) {
-      return undefined;
-    }
-
-    return current[segment];
-  }, value);
-}
-
-async function isDirectory(path: string): Promise<boolean> {
-  try {
-    return (await stat(path)).isDirectory();
-  } catch (error) {
-    if (isMissingPathError(error)) {
-      return false;
-    }
-
-    throw error;
-  }
-}
-
 function createAssetDiagnostic(input: {
   readonly file: string;
   readonly path: string;
@@ -233,16 +169,4 @@ function createAssetDiagnostic(input: {
     path: input.path,
     message: input.message
   };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function isMissingPathError(error: unknown): boolean {
-  return (
-    error instanceof Error &&
-    'code' in error &&
-    (error as { readonly code?: unknown }).code === 'ENOENT'
-  );
 }

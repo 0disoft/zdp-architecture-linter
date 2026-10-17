@@ -1,5 +1,4 @@
-import { readdir, readFile, stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { readRepositoryText, repositoryFiles, collectRepositoryFiles, hasFileExtension } from './repository-file-index.ts';
 import { parse } from 'yaml';
 import type { Diagnostic } from './diagnostics.ts';
 import { collectTimestampFieldValues } from './xcut-time-timestamp-fields.ts';
@@ -33,17 +32,6 @@ const REVIEWED_FILE_EXTENSIONS = [
   '.sql'
 ] as const;
 
-const IGNORED_DIRECTORY_NAMES = new Set([
-  '.git',
-  '.astro',
-  '.svelte-kit',
-  'coverage',
-  'dist',
-  'node_modules',
-  'storybook-static',
-  'target'
-]);
-
 const TIMESTAMP_FIELD_PATTERN =
   /\b(?:timestamp|created_?at|updated_?at|logged_?at|occurred_?at|available_?at|expires_?at|scheduled_?at|next_?run_?at(?:_?utc)?|event_?time|log_?time)\b/i;
 const FORBIDDEN_CONTEXT_PATTERN =
@@ -74,7 +62,7 @@ export async function validateRepositoryTimeContract(input: {
   const diagnostics: Diagnostic[] = [];
 
   for (const file of files) {
-    const source = await readFile(join(input.repositoryRoot, file), 'utf8');
+    const source = await readRepositoryText(input.repositoryRoot, file);
     diagnostics.push(...validateTimeContractSource(file, source));
   }
 
@@ -295,14 +283,14 @@ async function collectTimeContractFiles(
   const rootFiles = (
     await Promise.all(
       ROOT_TIME_CONTRACT_FILES.map(async (file) =>
-        (await isFile(join(repositoryRoot, file))) ? [file] : []
+        (await repositoryFiles(repositoryRoot).isFile(file)) ? [file] : []
       )
     )
   ).flat();
   const directoryFiles = (
     await Promise.all(
       TIME_CONTRACT_DIRECTORIES.map((directory) =>
-        collectFilesFromDirectory(repositoryRoot, directory)
+        collectRepositoryFiles(repositoryRoot, directory, path => hasFileExtension(path, REVIEWED_FILE_EXTENSIONS))
       )
     )
   ).flat();
@@ -310,70 +298,6 @@ async function collectTimeContractFiles(
   return [...rootFiles, ...directoryFiles].sort((left, right) =>
     left.localeCompare(right)
   );
-}
-
-async function collectFilesFromDirectory(
-  repositoryRoot: string,
-  relativeDirectory: string
-): Promise<readonly string[]> {
-  const absoluteDirectory = join(repositoryRoot, relativeDirectory);
-
-  if (!(await isDirectory(absoluteDirectory))) {
-    return [];
-  }
-
-  const entries = await readdir(absoluteDirectory, { withFileTypes: true });
-  const files: string[] = [];
-
-  for (const entry of entries) {
-    const relativePath = `${relativeDirectory}/${entry.name}`;
-
-    if (entry.isDirectory()) {
-      if (!IGNORED_DIRECTORY_NAMES.has(entry.name)) {
-        files.push(...(await collectFilesFromDirectory(repositoryRoot, relativePath)));
-      }
-
-      continue;
-    }
-
-    if (entry.isFile() && hasReviewedExtension(entry.name)) {
-      files.push(relativePath);
-    }
-  }
-
-  return files;
-}
-
-function hasReviewedExtension(fileName: string): boolean {
-  const normalized = fileName.toLowerCase();
-
-  return REVIEWED_FILE_EXTENSIONS.some((extension) =>
-    normalized.endsWith(extension)
-  );
-}
-
-async function isFile(path: string): Promise<boolean> {
-  try {
-    return (await stat(path)).isFile();
-  } catch (error) {
-    if (isMissingPathError(error)) {
-      return false;
-    }
-
-    throw error;
-  }
-}
-
-async function isDirectory(path: string): Promise<boolean> {
-  try {
-    return (await stat(path)).isDirectory();
-  } catch (error) {
-    if (isMissingPathError(error)) {
-      return false;
-    }
-
-    throw error;
-  }
 }
 
 function createTimeDiagnostic(input: {
@@ -388,12 +312,4 @@ function createTimeDiagnostic(input: {
     path: input.path,
     message: input.message
   };
-}
-
-function isMissingPathError(error: unknown): boolean {
-  return (
-    error instanceof Error &&
-    'code' in error &&
-    (error as { readonly code?: unknown }).code === 'ENOENT'
-  );
 }

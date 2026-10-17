@@ -1,5 +1,5 @@
-import { readdir, readFile, stat } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { readRepositoryText, repositoryFiles, collectRepositoryFiles, hasFileExtension } from './repository-file-index.ts';
+import { basename } from 'node:path';
 import type { Diagnostic } from './diagnostics.ts';
 
 const COLOR_RULE_ID = 'ZDP-XCUT-COLOR-001';
@@ -36,17 +36,6 @@ const REVIEWED_FILE_EXTENSIONS = [
   '.yml'
 ] as const;
 
-const IGNORED_DIRECTORY_NAMES = new Set([
-  '.git',
-  '.astro',
-  '.svelte-kit',
-  'coverage',
-  'dist',
-  'node_modules',
-  'storybook-static',
-  'target'
-]);
-
 const RAW_COLOR_LITERAL_PATTERN =
   /#[0-9a-fA-F]{3,8}\b|(?:rgba?|hsla?)\(\s*[^)]*\)/i;
 const OKLCH_PATTERN = /\boklch\(\s*[^)]*\)/i;
@@ -73,7 +62,7 @@ export async function validateRepositoryColorContract(input: {
   const diagnostics: Diagnostic[] = [];
 
   for (const file of files) {
-    const source = await readFile(join(input.repositoryRoot, file), 'utf8');
+    const source = await readRepositoryText(input.repositoryRoot, file);
 
     if (isTokenSourcePath(file)) {
       diagnostics.push(...validateTokenSource(file, source));
@@ -163,14 +152,14 @@ async function collectColorContractFiles(
   const rootFiles = (
     await Promise.all(
       ROOT_COLOR_CONTRACT_FILES.map(async (file) =>
-        (await isFile(join(repositoryRoot, file))) ? [file] : []
+        (await repositoryFiles(repositoryRoot).isFile(file)) ? [file] : []
       )
     )
   ).flat();
   const directoryFiles = (
     await Promise.all(
       COLOR_CONTRACT_DIRECTORIES.map((directory) =>
-        collectFilesFromDirectory(repositoryRoot, directory)
+        collectRepositoryFiles(repositoryRoot, directory, path => hasFileExtension(path, REVIEWED_FILE_EXTENSIONS))
       )
     )
   ).flat();
@@ -178,38 +167,6 @@ async function collectColorContractFiles(
   return Array.from(new Set([...rootFiles, ...directoryFiles])).sort(
     (left, right) => left.localeCompare(right)
   );
-}
-
-async function collectFilesFromDirectory(
-  repositoryRoot: string,
-  relativeDirectory: string
-): Promise<readonly string[]> {
-  const absoluteDirectory = join(repositoryRoot, relativeDirectory);
-
-  if (!(await isDirectory(absoluteDirectory))) {
-    return [];
-  }
-
-  const entries = await readdir(absoluteDirectory, { withFileTypes: true });
-  const files: string[] = [];
-
-  for (const entry of entries) {
-    const relativePath = `${relativeDirectory}/${entry.name}`;
-
-    if (entry.isDirectory()) {
-      if (!IGNORED_DIRECTORY_NAMES.has(entry.name)) {
-        files.push(...(await collectFilesFromDirectory(repositoryRoot, relativePath)));
-      }
-
-      continue;
-    }
-
-    if (entry.isFile() && hasReviewedExtension(entry.name)) {
-      files.push(relativePath);
-    }
-  }
-
-  return files;
 }
 
 function isTokenSourcePath(file: string): boolean {
@@ -224,38 +181,6 @@ function isTokenSourcePath(file: string): boolean {
     name.endsWith('.tokens.json') ||
     name.endsWith('.tokens.css')
   );
-}
-
-function hasReviewedExtension(fileName: string): boolean {
-  const normalized = fileName.toLowerCase();
-
-  return REVIEWED_FILE_EXTENSIONS.some((extension) =>
-    normalized.endsWith(extension)
-  );
-}
-
-async function isFile(path: string): Promise<boolean> {
-  try {
-    return (await stat(path)).isFile();
-  } catch (error) {
-    if (isMissingPathError(error)) {
-      return false;
-    }
-
-    throw error;
-  }
-}
-
-async function isDirectory(path: string): Promise<boolean> {
-  try {
-    return (await stat(path)).isDirectory();
-  } catch (error) {
-    if (isMissingPathError(error)) {
-      return false;
-    }
-
-    throw error;
-  }
 }
 
 function createColorDiagnostic(input: {
@@ -274,12 +199,4 @@ function createColorDiagnostic(input: {
 
 function normalizePath(file: string): string {
   return file.replace(/\\/g, '/');
-}
-
-function isMissingPathError(error: unknown): boolean {
-  return (
-    error instanceof Error &&
-    'code' in error &&
-    (error as { readonly code?: unknown }).code === 'ENOENT'
-  );
 }

@@ -119,3 +119,8 @@ export function readRepositoryText(root: string, path: string): Promise<string> 
 export function collectRepositoryFiles(root: string, directory: string, accepts: (path: string) => boolean): Promise<readonly string[]> {
   return repositoryFiles(root).collectFiles(directory, accepts);
 }
+
+export function hasFileExtension(path: string, extensions: readonly string[]): boolean {
+  const normalized = path.toLowerCase();
+  return extensions.some(extension => normalized.endsWith(extension));
+}

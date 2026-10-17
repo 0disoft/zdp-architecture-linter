@@ -1,5 +1,5 @@
-import { stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { isMissingPathError } from './contract-value-helpers.ts';
+import { repositoryFiles } from './repository-file-index.ts';
 import type { Diagnostic } from './diagnostics.ts';
 
 const SERVICE_CONTRACT_FILE = 'service.yaml';
@@ -191,7 +191,7 @@ function hasAny(source: string, markers: readonly string[]): boolean {
 
 async function pathExists(repositoryRoot: string, path: string): Promise<boolean> {
   try {
-    await stat(join(repositoryRoot, path));
+    await repositoryFiles(repositoryRoot).stat(path);
     return true;
   } catch (error) {
     if (isMissingPathError(error)) {
@@ -219,12 +219,4 @@ function createTermDiagnostic(input: {
     path: input.path,
     message: input.message
   };
-}
-
-function isMissingPathError(error: unknown): boolean {
-  return (
-    error instanceof Error &&
-    'code' in error &&
-    (error as { readonly code?: unknown }).code === 'ENOENT'
-  );
 }
