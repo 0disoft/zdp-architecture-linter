@@ -6,8 +6,9 @@ import type { AnySchema, ValidateFunction } from 'ajv';
 import { readRootBoundText } from './root-bound-input.ts';
 
 const MAX_CACHE_ENTRIES = 64;
-interface CachedValidator { readonly source: string; readonly validate: ValidateFunction; }
-interface PendingValidator { readonly source: string; readonly promise: Promise<ValidateFunction>; }
+interface SchemaSources { readonly source: string; readonly referencedSources: readonly string[]; }
+interface CachedValidator extends SchemaSources { readonly validate: ValidateFunction; }
+interface PendingValidator extends SchemaSources { readonly promise: Promise<ValidateFunction>; }
 const validators = new Map<string, CachedValidator>();
 const pendingValidators = new Map<string, PendingValidator>();
 let cacheHits = 0;
@@ -20,25 +21,38 @@ export async function compileJsonSchemaFile(input: {
 }): Promise<ValidateFunction> {
   input = { ...input };
   const absolutePath = resolve(input.absolutePath);
-  const cacheKey = `${input.validateFormats === false ? 'formats-off' : 'formats-on'}\0${absolutePath}`;
   // Containment is checked before every cache hit, not only before compilation.
   const source = input.allowedRoot === undefined
     ? await readFile(absolutePath, 'utf8')
     : await readRootBoundText(input.allowedRoot, relative(resolve(input.allowedRoot), absolutePath).replaceAll('\\', '/'));
+  return compileJsonSchemaSources({ absolutePath, source, validateFormats: input.validateFormats });
+}
+
+/** Callers must load every source through their root-bound reader before cache lookup. */
+export async function compileJsonSchemaSources(input: {
+  readonly absolutePath: string;
+  readonly source: string;
+  readonly referencedSources?: readonly string[];
+  readonly validateFormats?: boolean;
+}): Promise<ValidateFunction> {
+  const { source, validateFormats } = input;
+  const referencedSources = [...input.referencedSources ?? []];
+  const sources = { source, referencedSources };
+  const cacheKey = `${validateFormats === false ? 'formats-off' : 'formats-on'}\0${resolve(input.absolutePath)}`;
   const cached = validators.get(cacheKey);
-  if (cached?.source === source) {
+  if (cached !== undefined && sameSources(cached, sources)) {
     cacheHits += 1; validators.delete(cacheKey); validators.set(cacheKey, cached);
     return cached.validate;
   }
   const pending = pendingValidators.get(cacheKey);
-  if (pending?.source === source) { cacheHits += 1; return pending.promise; }
+  if (pending !== undefined && sameSources(pending, sources)) { cacheHits += 1; return pending.promise; }
   cacheMisses += 1;
-  const promise = Promise.resolve().then(() => compileJsonSchemaSource(source, input.validateFormats));
-  pendingValidators.set(cacheKey, { source, promise });
+  const promise = Promise.resolve().then(() => compileJsonSchemaSource(source, referencedSources, validateFormats));
+  pendingValidators.set(cacheKey, { ...sources, promise });
   try {
     const validate = await promise;
     if (pendingValidators.get(cacheKey)?.promise === promise) {
-      validators.delete(cacheKey); validators.set(cacheKey, { source, validate }); evictOldestValidators();
+      validators.delete(cacheKey); validators.set(cacheKey, { ...sources, validate }); evictOldestValidators();
     }
     return validate;
   } finally { if (pendingValidators.get(cacheKey)?.promise === promise) pendingValidators.delete(cacheKey); }
@@ -46,13 +60,21 @@ export async function compileJsonSchemaFile(input: {
 export function getJsonSchemaValidatorCacheStats(): { readonly entries: number; readonly hits: number; readonly misses: number; } {
   return { entries: validators.size, hits: cacheHits, misses: cacheMisses };
 }
-function compileJsonSchemaSource(source: string, validateFormats: boolean | undefined): ValidateFunction {
+function sameSources(left: SchemaSources, right: SchemaSources): boolean {
+  return left.source === right.source && left.referencedSources.length === right.referencedSources.length &&
+    left.referencedSources.every((source, index) => source === right.referencedSources[index]);
+}
+function compileJsonSchemaSource(source: string, referencedSources: readonly string[], validateFormats: boolean | undefined): ValidateFunction {
   const schema = JSON.parse(source) as AnySchema;
+  const references = referencedSources.map(source => JSON.parse(source) as AnySchema);
   const ajv = new Ajv2020({ allErrors: true, strict: false, ...(validateFormats === false ? { validateFormats: false } : {}) });
   if (validateFormats !== false) {
     addFormats(ajv);
     assertKnownFormats(schema, ajv);
+    references.forEach(schema => assertKnownFormats(schema, ajv));
   }
+  // Register the entire graph before compiling, including mutually recursive schemas.
+  references.forEach(schema => ajv.addSchema(schema));
   return ajv.compile(schema);
 }
 function assertKnownFormats(value: unknown, ajv: Ajv2020): void {

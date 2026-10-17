@@ -2,9 +2,42 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test } from 'bun:test';
-import { compileJsonSchemaFile } from '../src/json-schema-validator-cache.ts';
+import { compileJsonSchemaFile, compileJsonSchemaSources } from '../src/json-schema-validator-cache.ts';
 
 describe('JSON Schema validator cache', () => {
+  test('shares compilation for source graphs and invalidates when a referenced schema changes', async () => {
+    const input = {
+      absolutePath: join(import.meta.dir, 'source-graph.json'),
+      source: JSON.stringify({ $id: 'https://example.test/root.json', type: 'object', properties: { value: { $ref: 'shared.json' } } }),
+      referencedSources: [JSON.stringify({ $id: 'https://example.test/shared.json', type: 'string', format: 'date-time' })]
+    };
+    const [first, second] = await Promise.all([compileJsonSchemaSources(input), compileJsonSchemaSources(input)]);
+    expect(second).toBe(first);
+    expect(first({ value: 'bad-date' })).toBe(false);
+    expect(first({ value: '2026-10-17T00:00:00Z' })).toBe(true);
+    input.referencedSources[0] = JSON.stringify({ $id: 'https://example.test/shared.json', type: 'string', const: 'replacement' });
+    const changed = await compileJsonSchemaSources(input);
+    expect(changed).not.toBe(first);
+    expect(changed({ value: 'replacement' })).toBe(true);
+    expect(changed({ value: '2026-10-17T00:00:00Z' })).toBe(false);
+    await expect(compileJsonSchemaSources({ ...input, referencedSources: [] })).rejects.toThrow();
+    expect(await compileJsonSchemaSources(input)).toBe(changed);
+  });
+
+  test('captures reference arrays before asynchronous compilation and checks their formats', async () => {
+    const input = {
+      absolutePath: join(import.meta.dir, 'source-graph-formats.json'),
+      source: JSON.stringify({ $id: 'https://example.test/root.json', $ref: 'shared.json' }),
+      referencedSources: [JSON.stringify({ $id: 'https://example.test/shared.json', type: 'string', format: 'date-time' })]
+    };
+    const pending = compileJsonSchemaSources(input);
+    input.referencedSources.length = 0;
+    expect((await pending)('bad-date')).toBe(false);
+    const referencedSources = [JSON.stringify({ $id: 'https://example.test/shared.json', type: 'string', format: 'unknown-format' })];
+    await expect(compileJsonSchemaSources({ ...input, referencedSources })).rejects.toThrow('Unsupported JSON Schema format');
+    expect((await compileJsonSchemaSources({ ...input, referencedSources, validateFormats: false }))('anything')).toBe(true);
+  });
+
   test('captures format mode before reading and never poisons the opposite cache key', async () => {
     const root = await mkdtemp(join(tmpdir(), 'zdp-schema-cache-mode-'));
     const schemaPath = join(root, 'schema.json');
