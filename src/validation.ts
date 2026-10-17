@@ -1,13 +1,8 @@
 import {
-  buildAiSensitiveDataPolicy,
-  buildAiUserDataPolicy,
   validateAiSensitiveDataContracts,
   validateAiUserDataContracts
 } from './ai-contract-rules.ts';
-import {
-  buildAiInferencePolicy,
-  validateAiInferenceRepositories
-} from './ai-inference-rules.ts';
+import { validateAiInferenceRepositories } from './ai-inference-rules.ts';
 import { validateRepositoryAiPlatformContract } from './ai-platform-contract-rules.ts';
 import { validateRepositoryAiInferenceContract } from './ai-inference-contract-rules.ts';
 import { validateRepositoryAgentReviewPlaybookContract } from './agent-review-playbook-contract-rules.ts';
@@ -17,14 +12,9 @@ import {
   validateRepositoryAutomationContract,
   validateRepositoryServiceDomainContract
 } from './rules/index.ts';
-import {
-  buildPublicApiContractPolicy,
-  validatePublicApiContracts
-} from './api-rules.ts';
+import { validatePublicApiContracts } from './api-rules.ts';
 import { validateRepositoryApiContractsContract } from './api-contracts-rules.ts';
 import {
-  buildServiceDataCatalogPolicy,
-  buildServiceDataOwnershipPolicy,
   validateDataClassAllowedDatastoreReferences,
   validateDataClassCatalog,
   validateDataClassDatastoreReciprocity,
@@ -33,7 +23,6 @@ import {
   validateServiceDataOwnershipContracts
 } from './data-class-rules.ts';
 import {
-  buildLedgerDatastoreDependencyPolicy,
   validateAiDirectNonOwnedDatastoreAccess,
   validateEdgeRuntimeDirectDatastoreAccess,
   validateLedgerDatastoreDependencyAccess,
@@ -54,32 +43,22 @@ import {
 import { validateEventSchemaReferences } from './event-schema-validation.ts';
 import { validateFixtureExpectations } from './fixture-validation.ts';
 import { runTasksInOrder } from './ordered-task-runner.ts';
+import { createValidationPreparation } from './validation-preparation.ts';
 import { runValidationRule, runValidationRuleAsync } from './validation-rule-runner.ts';
 import { withRepositoryFiles } from './repository-file-index.ts';
 import { validateRepositoryServiceFixtureExpectations } from './repository-service-fixture-validation.ts';
 import {
-  buildProviderCatalogWebhookPolicy,
-  buildProviderContractPolicy,
-  buildProviderWebhookPolicy,
   validateExternalProviderCatalog,
   validateServiceExternalDependencyReferences,
   validateServiceProviderContracts,
   validateServiceProviderWebhooks
 } from './provider-rules.ts';
 import {
-  buildCreditMonetizationPolicy,
-  buildMoneyMovementPolicy,
-  buildPaymentDataFrontendPolicy,
   validateCreditMonetizationContracts,
   validateMoneyMovementContracts,
   validatePaymentDataFrontendContracts
 } from './money-rules.ts';
-import {
-  buildRepositoryAreaRules,
-  buildRepositoryPolicyNoteRules,
-  type RepositoryRoadmapEvidence,
-  validateRepositoriesCatalog
-} from './repository-rules.ts';
+import { validateRepositoriesCatalog } from './repository-rules.ts';
 import {
   validateRepositoryBaselineFiles,
   validateRepositoryRootMarkdownFiles
@@ -112,10 +91,7 @@ import { validateRepositoryObservabilityContract } from './observability-contrac
 import { validateRepositoryInfraContract } from './infra-contract-rules.ts';
 import { validateRepositorySecurityContract } from './security-contract-rules.ts';
 import { validateRepositoryTokenContracts } from './token-contract-rules.ts';
-import {
-  buildTokenRawChainConsumptionPolicy,
-  validateTokenRawChainConsumptionContracts
-} from './token-service-rules.ts';
+import { validateTokenRawChainConsumptionContracts } from './token-service-rules.ts';
 import { validateRepositoryDataPlatformContract } from './data-platform-contract-rules.ts';
 import { validateRepositoryGrowthLabContract } from './growth-lab-contract-rules.ts';
 import { validateRepositoryLibsContract } from './libs-contract-rules.ts';
@@ -130,9 +106,6 @@ import {
   validateSplitTriggerCatalog
 } from './split-rules.ts';
 import {
-  buildTierCriticalControlsPolicy,
-  buildTierOperationalContractPolicy,
-  buildTier3RiskyExperimentPolicy,
   validateTierCriticalControls,
   validateTierOperationalContracts,
   validateTier3RiskyExperimentContracts
@@ -160,7 +133,6 @@ import {
   type ValidationRuleSelection
 } from './rule-registry.ts';
 import {
-  createValidationContext,
   loadValidationContext,
   type ValidationContext
 } from './validation-context.ts';
@@ -398,76 +370,11 @@ async function validateArchitectureContext(
   const shouldLoadRepositoryContract =
     repositoryRoot !== undefined &&
     validationSelectionUsesInput(selection, 'repository-contract');
-  const context = shouldLoadRepositoryContract
-    ? loadedContext
-    : createValidationContext({
-        architectureRoot,
-        repositoryRoot,
-        catalogSchemaPreflight,
-        repositoryServiceContract: null
-      });
-  const [repositoryServiceContract, graph] = await Promise.all([
-    shouldLoadRepositoryContract ? context.getRepositoryServiceContract() : Promise.resolve(null),
-    context.getGraph()
-  ]);
-  const { catalogs } = context;
-  const {
-    repositories: repositoryIndex,
-    datastores: datastoreIndex,
-    dataClasses: dataClassIndex,
-    events: eventIndex,
-    services: serviceIndex,
-    externalProviders: externalProviderIndex
-  } = graph.indexes;
-  const repositoryAreaRules = buildRepositoryAreaRules(catalogs.repositoryRules);
-  const repositoryPolicyNoteRules = buildRepositoryPolicyNoteRules(
-    catalogs.repositoryRules
-  );
-  const repositoryRoadmapEvidence: RepositoryRoadmapEvidence = {
-    text: catalogs.repositoryRoadmapText ?? ''
-  };
-  const moneyMovementPolicy = buildMoneyMovementPolicy(catalogs.moneyRules);
-  const paymentDataFrontendPolicy = buildPaymentDataFrontendPolicy(
-    catalogs.moneyRules
-  );
-  const creditMonetizationPolicy = buildCreditMonetizationPolicy(
-    catalogs.moneyRules
-  );
-  const providerContractPolicy = buildProviderContractPolicy(catalogs.providerRules);
-  const providerWebhookPolicy = buildProviderWebhookPolicy(catalogs.providerRules);
-  const providerCatalogWebhookPolicy = buildProviderCatalogWebhookPolicy(
-    catalogs.providerRules
-  );
-  const serviceDataCatalogPolicy = buildServiceDataCatalogPolicy(
-    catalogs.dataAccessRules
-  );
-  const serviceDataOwnershipPolicy = buildServiceDataOwnershipPolicy(
-    catalogs.dataAccessRules
-  );
-  const ledgerDatastoreDependencyPolicy = buildLedgerDatastoreDependencyPolicy(
-    catalogs.dataAccessRules
-  );
-  const aiUserDataPolicy = buildAiUserDataPolicy(catalogs.aiDataAccessRules);
-  const aiSensitiveDataPolicy = buildAiSensitiveDataPolicy(
-    catalogs.aiDataAccessRules
-  );
-  const aiInferencePolicy = buildAiInferencePolicy(catalogs.aiInferenceRules);
-  const tierOperationalContractPolicy = buildTierOperationalContractPolicy(
-    catalogs.tierRules
-  );
-  const tierCriticalControlsPolicy = buildTierCriticalControlsPolicy(
-    catalogs.tierRules
-  );
-  const tier3RiskyExperimentPolicy = buildTier3RiskyExperimentPolicy(
-    catalogs.tierRules
-  );
-  const publicApiContractPolicy = buildPublicApiContractPolicy(
-    catalogs.apiRules ?? catalogs.tierRules
-  );
-  const tokenRawChainConsumptionPolicy = buildTokenRawChainConsumptionPolicy(
-    catalogs.tokenRules,
-    datastoreIndex
-  );
+  const repositoryServiceContract = shouldLoadRepositoryContract
+    ? await loadedContext.getRepositoryServiceContract()
+    : null;
+  const { catalogs } = loadedContext;
+  const preparation = createValidationPreparation(loadedContext, repositoryServiceContract?.value ?? null);
 
   const catalogRepositoryDiagnostics = runSelectedRule(
     selection,
@@ -475,22 +382,22 @@ async function validateArchitectureContext(
     () => [
       ...validateRepositoriesCatalog(
         catalogs.repositories,
-        repositoryAreaRules,
-        repositoryRoadmapEvidence,
-        repositoryPolicyNoteRules
+        preparation.repositoryAreaRules,
+        preparation.repositoryRoadmapEvidence,
+        preparation.repositoryPolicyNoteRules
       ),
-      ...validateAiInferenceRepositories(catalogs.repositories, aiInferencePolicy)
+      ...validateAiInferenceRepositories(catalogs.repositories, preparation.aiInferencePolicy)
     ]
   );
   const catalogSplitDiagnostics = runSelectedRule(selection, 'catalog.splits', () => [
-    ...validateSplitTriggerCatalog(catalogs.splitTriggers, repositoryIndex),
+    ...validateSplitTriggerCatalog(catalogs.splitTriggers, preparation.repositoryIndex),
     ...validateRepositorySplitCandidates(catalogs.repositories)
   ]);
   const catalogDataDiagnostics = runSelectedRule(selection, 'catalog.data', () => [
     ...validateDataClassCatalog(catalogs.dataClasses),
     ...validateDataClassAllowedDatastoreReferences(
       catalogs.dataClasses,
-      datastoreIndex
+      preparation.datastoreIndex
     )
   ]);
   const catalogEventDiagnosticsPromise = runSelectedRuleAsync(
@@ -502,10 +409,10 @@ async function validateArchitectureContext(
         value: catalogs.events
       })),
       ...validateEventCatalog(catalogs.events),
-      ...validateEventDataClassReferences(catalogs.events, dataClassIndex),
-      ...validateEventPiiFloor(catalogs.events, dataClassIndex),
-      ...validateEventRepositoryReferences(catalogs.events, repositoryIndex),
-      ...validateDataClassDeletionEventReferences(catalogs.dataClasses, eventIndex)
+      ...validateEventDataClassReferences(catalogs.events, preparation.dataClassIndex),
+      ...validateEventPiiFloor(catalogs.events, preparation.dataClassIndex),
+      ...validateEventRepositoryReferences(catalogs.events, preparation.repositoryIndex),
+      ...validateDataClassDeletionEventReferences(catalogs.dataClasses, preparation.eventIndex)
     ]
   );
   const catalogOperationDiagnostics = runSelectedRule(
@@ -513,7 +420,7 @@ async function validateArchitectureContext(
     'catalog.operations',
     () => [
       ...validateCostBudgetCatalog(catalogs.costBudgets),
-      ...validateSloTierCatalog(catalogs.sloTiers, repositoryIndex, serviceIndex),
+      ...validateSloTierCatalog(catalogs.sloTiers, preparation.repositoryIndex, preparation.serviceIndex),
       ...validateOperatingPolicyExtensions(catalogs.costBudgets, catalogs.sloTiers, catalogs.repositories)
     ]
   );
@@ -523,28 +430,28 @@ async function validateArchitectureContext(
     () =>
       validateExternalProviderCatalog(
         catalogs.externalProviders,
-        providerCatalogWebhookPolicy
+        preparation.providerCatalogWebhookPolicy
       )
   );
   const catalogServiceDiagnostics = runSelectedRule(
     selection,
     'catalog.services',
     () => [
-      ...validateServiceRepositoryReferences(catalogs.services, repositoryIndex),
-      ...validateServiceDependencyReferences(catalogs.services, serviceIndex)
+      ...validateServiceRepositoryReferences(catalogs.services, preparation.repositoryIndex),
+      ...validateServiceDependencyReferences(catalogs.services, preparation.serviceIndex)
     ]
   );
   const catalogDatastoreDiagnostics = runSelectedRule(
     selection,
     'catalog.datastores',
     () => [
-      ...validateDatastoreOwnerReferences(catalogs.datastores, repositoryIndex),
-      ...validateDatastoreDataClassReferences(catalogs.datastores, dataClassIndex),
+      ...validateDatastoreOwnerReferences(catalogs.datastores, preparation.repositoryIndex),
+      ...validateDatastoreDataClassReferences(catalogs.datastores, preparation.dataClassIndex),
       ...validateDataClassDatastoreReciprocity(
         catalogs.dataClasses,
         catalogs.datastores
       ),
-      ...validateServiceDatastoreReferences(catalogs.services, datastoreIndex)
+      ...validateServiceDatastoreReferences(catalogs.services, preparation.datastoreIndex)
     ]
   );
   const serviceDataAccessDiagnostics = runSelectedRule(
@@ -553,13 +460,13 @@ async function validateArchitectureContext(
     () => [
       ...validateServiceDataCatalogReferences(
         catalogs.services,
-        serviceDataCatalogPolicy,
-        dataClassIndex,
-        datastoreIndex
+        preparation.serviceDataCatalogPolicy,
+        preparation.dataClassIndex,
+        preparation.datastoreIndex
       ),
       ...validateServiceDataOwnershipContracts(
         catalogs.services,
-        serviceDataOwnershipPolicy
+        preparation.serviceDataOwnershipPolicy
       )
     ]
   );
@@ -569,7 +476,7 @@ async function validateArchitectureContext(
     () =>
       validateServiceExternalDependencyReferences(
         catalogs.services,
-        externalProviderIndex
+        preparation.externalProviderIndex
       )
   );
   const serviceChatgptAppsDiagnostics = runSelectedRule(
@@ -588,14 +495,14 @@ async function validateArchitectureContext(
     () => [
       ...validateServiceProviderContracts(
         catalogs.services,
-        providerContractPolicy
+        preparation.providerContractPolicy
       ),
-      ...validateServiceProviderWebhooks(catalogs.services, providerWebhookPolicy)
+      ...validateServiceProviderWebhooks(catalogs.services, preparation.providerWebhookPolicy)
     ]
   );
   const serviceAiDiagnostics = runSelectedRule(selection, 'service.ai', () => [
-    ...validateAiUserDataContracts(catalogs.services, aiUserDataPolicy),
-    ...validateAiSensitiveDataContracts(catalogs.services, aiSensitiveDataPolicy)
+    ...validateAiUserDataContracts(catalogs.services, preparation.aiUserDataPolicy),
+    ...validateAiSensitiveDataContracts(catalogs.services, preparation.aiSensitiveDataPolicy)
   ]);
   const serviceDatastoreBoundaryDiagnostics = runSelectedRule(
     selection,
@@ -603,21 +510,21 @@ async function validateArchitectureContext(
     () => [
       ...validateProductLikeDirectSensitiveDatastoreAccess(
         catalogs.services,
-        repositoryIndex,
-        datastoreIndex
+        preparation.repositoryIndex,
+        preparation.datastoreIndex
       ),
       ...validateLedgerDatastoreDependencyAccess(
         catalogs.services,
-        ledgerDatastoreDependencyPolicy
+        preparation.ledgerDatastoreDependencyPolicy
       ),
       ...validateAiDirectNonOwnedDatastoreAccess(
         catalogs.services,
-        repositoryIndex,
-        datastoreIndex
+        preparation.repositoryIndex,
+        preparation.datastoreIndex
       ),
       ...validateEdgeRuntimeDirectDatastoreAccess(
         catalogs.services,
-        datastoreIndex
+        preparation.datastoreIndex
       )
     ]
   );
@@ -625,15 +532,15 @@ async function validateArchitectureContext(
     selection,
     'service.money',
     () => [
-      ...validateMoneyMovementContracts(catalogs.services, moneyMovementPolicy),
+      ...validateMoneyMovementContracts(catalogs.services, preparation.moneyMovementPolicy),
       ...validatePaymentDataFrontendContracts(
         catalogs.services,
-        paymentDataFrontendPolicy,
-        repositoryIndex
+        preparation.paymentDataFrontendPolicy,
+        preparation.repositoryIndex
       ),
       ...validateCreditMonetizationContracts(
         catalogs.services,
-        creditMonetizationPolicy
+        preparation.creditMonetizationPolicy
       )
     ]
   );
@@ -643,17 +550,17 @@ async function validateArchitectureContext(
     () => [
       ...validateTierOperationalContracts(
         catalogs.services,
-        tierOperationalContractPolicy
+        preparation.tierOperationalContractPolicy
       ),
-      ...validateTierCriticalControls(catalogs.services, tierCriticalControlsPolicy),
+      ...validateTierCriticalControls(catalogs.services, preparation.tierCriticalControlsPolicy),
       ...validateTier3RiskyExperimentContracts(
         catalogs.services,
-        tier3RiskyExperimentPolicy
+        preparation.tier3RiskyExperimentPolicy
       )
     ]
   );
   const serviceApiDiagnostics = runSelectedRule(selection, 'service.api', () =>
-    validatePublicApiContracts(catalogs.services, publicApiContractPolicy)
+    validatePublicApiContracts(catalogs.services, preparation.publicApiContractPolicy)
   );
   const serviceTokenDiagnostics = runSelectedRule(
     selection,
@@ -661,8 +568,8 @@ async function validateArchitectureContext(
     () =>
       validateTokenRawChainConsumptionContracts(
         catalogs.services,
-        tokenRawChainConsumptionPolicy,
-        repositoryIndex
+        preparation.tokenRawChainConsumptionPolicy,
+        preparation.repositoryIndex
       )
   );
 
@@ -672,25 +579,25 @@ async function validateArchitectureContext(
     () =>
       validateFixtureExpectations({
         architectureRoot: architectureRoot,
-        repositoryIndex,
-        datastoreIndex,
-        dataClassIndex,
-        eventIndex,
-        serviceDataCatalogPolicy,
-        serviceDataOwnershipPolicy,
-        ledgerDatastoreDependencyPolicy,
-        aiUserDataPolicy,
-        aiSensitiveDataPolicy,
-        moneyMovementPolicy,
-        paymentDataFrontendPolicy,
-        creditMonetizationPolicy,
-        providerContractPolicy,
-        providerWebhookPolicy,
-        tierOperationalContractPolicy,
-        tierCriticalControlsPolicy,
-        tier3RiskyExperimentPolicy,
-        publicApiContractPolicy,
-        tokenRawChainConsumptionPolicy
+        repositoryIndex: preparation.repositoryIndex,
+        datastoreIndex: preparation.datastoreIndex,
+        dataClassIndex: preparation.dataClassIndex,
+        eventIndex: preparation.eventIndex,
+        serviceDataCatalogPolicy: preparation.serviceDataCatalogPolicy,
+        serviceDataOwnershipPolicy: preparation.serviceDataOwnershipPolicy,
+        ledgerDatastoreDependencyPolicy: preparation.ledgerDatastoreDependencyPolicy,
+        aiUserDataPolicy: preparation.aiUserDataPolicy,
+        aiSensitiveDataPolicy: preparation.aiSensitiveDataPolicy,
+        moneyMovementPolicy: preparation.moneyMovementPolicy,
+        paymentDataFrontendPolicy: preparation.paymentDataFrontendPolicy,
+        creditMonetizationPolicy: preparation.creditMonetizationPolicy,
+        providerContractPolicy: preparation.providerContractPolicy,
+        providerWebhookPolicy: preparation.providerWebhookPolicy,
+        tierOperationalContractPolicy: preparation.tierOperationalContractPolicy,
+        tierCriticalControlsPolicy: preparation.tierCriticalControlsPolicy,
+        tier3RiskyExperimentPolicy: preparation.tier3RiskyExperimentPolicy,
+        publicApiContractPolicy: preparation.publicApiContractPolicy,
+        tokenRawChainConsumptionPolicy: preparation.tokenRawChainConsumptionPolicy
       })
   );
   const repositoryServiceFixtureDiagnosticsPromise = runSelectedRuleAsync(
@@ -699,12 +606,12 @@ async function validateArchitectureContext(
     () =>
       validateRepositoryServiceFixtureExpectations({
         architectureRoot: architectureRoot,
-        repositoryIndex,
-        serviceIndex,
-        dataClassIndex,
-        datastoreIndex,
-        eventIndex,
-        externalProviderIndex
+        repositoryIndex: preparation.repositoryIndex,
+        serviceIndex: preparation.serviceIndex,
+        dataClassIndex: preparation.dataClassIndex,
+        datastoreIndex: preparation.datastoreIndex,
+        eventIndex: preparation.eventIndex,
+        externalProviderIndex: preparation.externalProviderIndex
       })
   );
   const serviceSchemaDiagnosticsPromise = runSelectedRuleAsync(
@@ -735,7 +642,7 @@ async function validateArchitectureContext(
         : validateRepositoryRootMarkdownFiles({
             repositoryRoot,
             repositoryServiceContract: repositoryServiceContract?.value ?? null,
-            repositoryIndex
+            repositoryIndex: preparation.repositoryIndex
           })
   );
   const repositoryContractDiagnosticsPromise = validateRepositoryContractRegistry({
@@ -764,24 +671,24 @@ async function validateArchitectureContext(
         : [
             ...validateRepositoryServiceContractRepositoryReference(
               repositoryServiceContract.value,
-              repositoryIndex
+              preparation.repositoryIndex
             ),
             ...validateRepositoryServiceContractServiceCatalogReference(
               repositoryServiceContract.value,
-              serviceIndex
+              preparation.serviceIndex
             ),
             ...validateRepositoryServiceContractDataReferences(
               repositoryServiceContract.value,
-              dataClassIndex,
-              datastoreIndex
+              preparation.dataClassIndex,
+              preparation.datastoreIndex
             ),
             ...validateRepositoryServiceContractProviderReferences(
               repositoryServiceContract.value,
-              externalProviderIndex
+              preparation.externalProviderIndex
             ),
             ...validateRepositoryServiceContractEventReferences(
               repositoryServiceContract.value,
-              eventIndex
+              preparation.eventIndex
             )
           ]
   );
@@ -802,7 +709,7 @@ async function validateArchitectureContext(
         : validateRepositoryAutomationContract({
             repositoryRoot,
             repositoryServiceContract: repositoryServiceContract.value,
-            repositoryIndex
+            repositoryIndex: preparation.repositoryIndex
           })
   );
 
@@ -830,131 +737,130 @@ async function validateArchitectureContext(
     () => repositoryAutomationDiagnosticsPromise
   ]);
 
-  const repositoryServiceContractCatalog = graph.repositoryServiceContractCatalog;
   const repositoryServiceDataAccessDiagnostics = mapRepositoryServiceDiagnostics(
-    repositoryServiceContractCatalog,
+    repositoryServiceContract,
     runSelectedRule(selection, 'repository.service-data-access', () =>
-      repositoryServiceContractCatalog === null
+      preparation.repositoryServiceContractCatalog === null
         ? []
         : [
             ...validateProductLikeDirectSensitiveDatastoreAccess(
-              repositoryServiceContractCatalog,
-              repositoryIndex,
-              datastoreIndex
+              preparation.repositoryServiceContractCatalog,
+              preparation.repositoryIndex,
+              preparation.datastoreIndex
             ),
             ...validateLedgerDatastoreDependencyAccess(
-              repositoryServiceContractCatalog,
-              ledgerDatastoreDependencyPolicy
+              preparation.repositoryServiceContractCatalog,
+              preparation.ledgerDatastoreDependencyPolicy
             ),
             ...validateAiDirectNonOwnedDatastoreAccess(
-              repositoryServiceContractCatalog,
-              repositoryIndex,
-              datastoreIndex
+              preparation.repositoryServiceContractCatalog,
+              preparation.repositoryIndex,
+              preparation.datastoreIndex
             ),
             ...validateEdgeRuntimeDirectDatastoreAccess(
-              repositoryServiceContractCatalog,
-              datastoreIndex
+              preparation.repositoryServiceContractCatalog,
+              preparation.datastoreIndex
             )
           ]
     )
   );
   const repositoryServiceProviderDiagnostics = mapRepositoryServiceDiagnostics(
-    repositoryServiceContractCatalog,
+    repositoryServiceContract,
     runSelectedRule(selection, 'repository.service-providers', () =>
-      repositoryServiceContractCatalog === null
+      preparation.repositoryServiceContractCatalog === null
         ? []
         : [
             ...validateServiceProviderContracts(
-              repositoryServiceContractCatalog,
-              providerContractPolicy
+              preparation.repositoryServiceContractCatalog,
+              preparation.providerContractPolicy
             ),
             ...validateServiceProviderWebhooks(
-              repositoryServiceContractCatalog,
-              providerWebhookPolicy
+              preparation.repositoryServiceContractCatalog,
+              preparation.providerWebhookPolicy
             )
           ]
     )
   );
   const repositoryServiceAiDiagnostics = mapRepositoryServiceDiagnostics(
-    repositoryServiceContractCatalog,
+    repositoryServiceContract,
     runSelectedRule(selection, 'repository.service-ai', () =>
-      repositoryServiceContractCatalog === null
+      preparation.repositoryServiceContractCatalog === null
         ? []
         : [
             ...validateAiUserDataContracts(
-              repositoryServiceContractCatalog,
-              aiUserDataPolicy
+              preparation.repositoryServiceContractCatalog,
+              preparation.aiUserDataPolicy
             ),
             ...validateAiSensitiveDataContracts(
-              repositoryServiceContractCatalog,
-              aiSensitiveDataPolicy
+              preparation.repositoryServiceContractCatalog,
+              preparation.aiSensitiveDataPolicy
             )
           ]
     )
   );
   const repositoryServiceMoneyDiagnostics = mapRepositoryServiceDiagnostics(
-    repositoryServiceContractCatalog,
+    repositoryServiceContract,
     runSelectedRule(selection, 'repository.service-money', () =>
-      repositoryServiceContractCatalog === null
+      preparation.repositoryServiceContractCatalog === null
         ? []
         : [
             ...validateMoneyMovementContracts(
-              repositoryServiceContractCatalog,
-              moneyMovementPolicy
+              preparation.repositoryServiceContractCatalog,
+              preparation.moneyMovementPolicy
             ),
             ...validatePaymentDataFrontendContracts(
-              repositoryServiceContractCatalog,
-              paymentDataFrontendPolicy,
-              repositoryIndex
+              preparation.repositoryServiceContractCatalog,
+              preparation.paymentDataFrontendPolicy,
+              preparation.repositoryIndex
             ),
             ...validateCreditMonetizationContracts(
-              repositoryServiceContractCatalog,
-              creditMonetizationPolicy
+              preparation.repositoryServiceContractCatalog,
+              preparation.creditMonetizationPolicy
             )
           ]
     )
   );
   const repositoryServiceTierDiagnostics = mapRepositoryServiceDiagnostics(
-    repositoryServiceContractCatalog,
+    repositoryServiceContract,
     runSelectedRule(selection, 'repository.service-tiers', () =>
-      repositoryServiceContractCatalog === null
+      preparation.repositoryServiceContractCatalog === null
         ? []
         : [
             ...validateTierOperationalContracts(
-              repositoryServiceContractCatalog,
-              tierOperationalContractPolicy
+              preparation.repositoryServiceContractCatalog,
+              preparation.tierOperationalContractPolicy
             ),
             ...validateTierCriticalControls(
-              repositoryServiceContractCatalog,
-              tierCriticalControlsPolicy
+              preparation.repositoryServiceContractCatalog,
+              preparation.tierCriticalControlsPolicy
             ),
             ...validateTier3RiskyExperimentContracts(
-              repositoryServiceContractCatalog,
-              tier3RiskyExperimentPolicy
+              preparation.repositoryServiceContractCatalog,
+              preparation.tier3RiskyExperimentPolicy
             )
           ]
     )
   );
   const repositoryServiceApiDiagnostics = mapRepositoryServiceDiagnostics(
-    repositoryServiceContractCatalog,
+    repositoryServiceContract,
     runSelectedRule(selection, 'repository.service-api', () =>
-      repositoryServiceContractCatalog === null
+      preparation.repositoryServiceContractCatalog === null
         ? []
         : validatePublicApiContracts(
-            repositoryServiceContractCatalog,
-            publicApiContractPolicy
+            preparation.repositoryServiceContractCatalog,
+            preparation.publicApiContractPolicy
           )
     )
   );
   const repositoryServiceTokenDiagnostics = mapRepositoryServiceDiagnostics(
-    repositoryServiceContractCatalog,
+    repositoryServiceContract,
     runSelectedRule(selection, 'repository.service-token', () =>
-      repositoryServiceContractCatalog === null
+      preparation.repositoryServiceContractCatalog === null
         ? []
         : validateTokenRawChainConsumptionContracts(
-            repositoryServiceContractCatalog,
-            tokenRawChainConsumptionPolicy,
-            repositoryIndex
+            preparation.repositoryServiceContractCatalog,
+            preparation.tokenRawChainConsumptionPolicy,
+            preparation.repositoryIndex
           )
     )
   );
@@ -1021,10 +927,10 @@ async function runSelectedRuleAsync(
 }
 
 function mapRepositoryServiceDiagnostics(
-  repositoryServiceContractCatalog: unknown,
+  repositoryServiceContract: unknown,
   diagnostics: readonly Diagnostic[]
 ): readonly Diagnostic[] {
-  return repositoryServiceContractCatalog === null
+  return repositoryServiceContract === null
     ? []
     : mapServiceCatalogDiagnosticsToRepositoryServiceContract(diagnostics);
 }
