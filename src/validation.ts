@@ -54,6 +54,7 @@ import {
 import { validateEventSchemaReferences } from './event-schema-validation.ts';
 import { validateFixtureExpectations } from './fixture-validation.ts';
 import { runTasksInOrder } from './ordered-task-runner.ts';
+import { withRepositoryFiles } from './repository-file-index.ts';
 import { validateRepositoryServiceFixtureExpectations } from './repository-service-fixture-validation.ts';
 import {
   buildProviderCatalogWebhookPolicy,
@@ -377,6 +378,13 @@ export async function validateArchitecture(
           repositoryRoot: input.repositoryRoot,
           checkOperationalAssetTimeliness: input.scope !== 'repository' && input.scope !== 'structure'
         });
+  return withRepositoryFiles(loadedContext.repositoryFiles, () => validateArchitectureContext(loadedContext, selection));
+}
+
+async function validateArchitectureContext(
+  loadedContext: ValidationContext,
+  selection: ValidationRuleSelection | undefined
+): Promise<ValidationResult> {
   const { architectureRoot, repositoryRoot, catalogSchemaPreflight } = loadedContext;
   if (catalogSchemaPreflight.validation.diagnostics.length > 0) {
     return catalogSchemaPreflight.validation;

@@ -5,6 +5,7 @@ import { parse } from 'yaml';
 import type { Diagnostic } from './diagnostics.ts';
 import { compileJsonSchemaFile } from './json-schema-validator-cache.ts';
 import { readRootBoundText, resolveRootBoundPath } from './root-bound-input.ts';
+import { readRepositoryText } from './repository-file-index.ts';
 
 const SERVICE_SCHEMA_FILE = 'schemas/service.schema.json';
 const SERVICE_CONTRACT_FILE = 'service.yaml';
@@ -38,7 +39,7 @@ export async function validateRepositoryServiceContract(input: {
 }
 export async function loadRepositoryServiceContract(repositoryRoot: string): Promise<RepositoryServiceContract | null> {
   let source: string;
-  try { source = await readRootBoundText(repositoryRoot, SERVICE_CONTRACT_FILE); }
+  try { source = await readRepositoryText(repositoryRoot, SERVICE_CONTRACT_FILE); }
   catch (error) { if (isMissingPathError(error)) return null; throw error; }
   return { file: SERVICE_CONTRACT_FILE, value: parse(source) as unknown };
 }

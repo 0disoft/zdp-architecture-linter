@@ -2,10 +2,10 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-export function readPath(value: unknown, path: string): unknown {
+export function readPath(value: unknown, path: string | readonly string[]): unknown {
   let current = value;
 
-  for (const segment of path.split('.')) {
+  for (const segment of typeof path === 'string' ? path.split('.') : path) {
     if (!isRecord(current)) {
       return undefined;
     }

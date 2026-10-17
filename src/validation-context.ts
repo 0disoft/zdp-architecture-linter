@@ -8,6 +8,7 @@ import {
 } from './catalog-schema-validation.ts';
 import { CliFailure } from './cli-error-report.ts';
 import { loadRepositoryServiceContract, type RepositoryServiceContract } from './service-schema-validation.ts';
+import { RepositoryFileIndex, withRepositoryFiles } from './repository-file-index.ts';
 
 export interface LoadValidationContextInput {
   readonly architectureRoot: string;
@@ -21,6 +22,7 @@ export interface CreateValidationContextInput extends LoadValidationContextInput
 export interface ValidationContext {
   readonly architectureRoot: string;
   readonly repositoryRoot?: string;
+  readonly repositoryFiles?: RepositoryFileIndex;
   readonly catalogSchemaPreflight: ArchitectureCatalogSchemaPreflight;
   readonly catalogs: ArchitectureCatalogs;
   readonly getRepositoryServiceContract: () => Promise<RepositoryServiceContract | null>;
@@ -42,13 +44,14 @@ export async function loadValidationContext(input: LoadValidationContextInput): 
 }
 
 export function createValidationContext(input: CreateValidationContextInput): ValidationContext {
+  const repositoryFiles = input.repositoryRoot === undefined ? undefined : new RepositoryFileIndex(input.repositoryRoot);
   let repositoryServiceContractPromise: Promise<RepositoryServiceContract | null> | undefined =
     input.repositoryServiceContract === undefined ? undefined : Promise.resolve(input.repositoryServiceContract);
   let graphPromise: Promise<ArchitectureGraph> | undefined;
   const catalogs = input.catalogSchemaPreflight.catalogs;
   registerArchitectureCatalogSourceRoot(catalogs, input.architectureRoot);
   const getRepositoryServiceContract = (): Promise<RepositoryServiceContract | null> =>
-    (repositoryServiceContractPromise ??= input.repositoryRoot === undefined ? Promise.resolve(null) : loadRepositoryServiceContract(input.repositoryRoot));
+    (repositoryServiceContractPromise ??= input.repositoryRoot === undefined ? Promise.resolve(null) : withRepositoryFiles(repositoryFiles, () => loadRepositoryServiceContract(input.repositoryRoot!)));
   const getGraph = (): Promise<ArchitectureGraph> => {
     graphPromise ??= Promise.resolve().then(async () => {
       if (catalogSchemaPreflightFailed(input.catalogSchemaPreflight)) {
@@ -64,7 +67,7 @@ export function createValidationContext(input: CreateValidationContextInput): Va
     return graphPromise;
   };
   return {
-    architectureRoot: input.architectureRoot, repositoryRoot: input.repositoryRoot,
+    architectureRoot: input.architectureRoot, repositoryRoot: input.repositoryRoot, repositoryFiles,
     catalogSchemaPreflight: input.catalogSchemaPreflight, catalogs, getRepositoryServiceContract, getGraph
   };
 }
