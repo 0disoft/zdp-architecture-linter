@@ -9,11 +9,13 @@ import {
 import { CliFailure } from './cli-error-report.ts';
 import { loadRepositoryServiceContract, type RepositoryServiceContract } from './service-schema-validation.ts';
 import { RepositoryFileIndex, withRepositoryFiles } from './repository-file-index.ts';
+import type { RepositoryReadLimits } from './repository-read-budget.ts';
 
 export interface LoadValidationContextInput {
   readonly architectureRoot: string;
   readonly repositoryRoot?: string;
   readonly checkOperationalAssetTimeliness?: boolean;
+  readonly repositoryReadLimits?: Partial<RepositoryReadLimits>;
 }
 export interface CreateValidationContextInput extends LoadValidationContextInput {
   readonly catalogSchemaPreflight: ArchitectureCatalogSchemaPreflight;
@@ -44,7 +46,7 @@ export async function loadValidationContext(input: LoadValidationContextInput): 
 }
 
 export function createValidationContext(input: CreateValidationContextInput): ValidationContext {
-  const repositoryFiles = input.repositoryRoot === undefined ? undefined : new RepositoryFileIndex(input.repositoryRoot);
+  const repositoryFiles = input.repositoryRoot === undefined ? undefined : new RepositoryFileIndex(input.repositoryRoot, input.repositoryReadLimits);
   let repositoryServiceContractPromise: Promise<RepositoryServiceContract | null> | undefined =
     input.repositoryServiceContract === undefined ? undefined : Promise.resolve(input.repositoryServiceContract);
   let graphPromise: Promise<ArchitectureGraph> | undefined;

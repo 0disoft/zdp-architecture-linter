@@ -32,7 +32,7 @@ export function resolveRootBoundPathSync(root: string, path: string): string {
 }
 
 /** Resolve inside the chosen root, then read the verified regular-file handle. */
-export async function readRootBoundText(root: string, path: string): Promise<string> {
+export async function readRootBoundText(root: string, path: string, admit?: (size: number) => void): Promise<string> {
   const realRoot = await realpath(root);
   const candidate = lexicalPath(realRoot, path);
   const target = await realpath(candidate);
@@ -45,6 +45,20 @@ export async function readRootBoundText(root: string, path: string): Promise<str
     assertContained(realRoot, current);
     const currentStat = await stat(current);
     if (opened.dev !== currentStat.dev || opened.ino !== currentStat.ino) throw new Error('Input changed while it was being opened.');
+    if (admit !== undefined) {
+      // Admit the verified handle's size before allocating. An extra byte detects
+      // growth without letting a concurrently appended file exceed its reservation.
+      admit(opened.size);
+      const buffer = Buffer.alloc(opened.size + 1);
+      let offset = 0;
+      while (offset < buffer.length) {
+        const { bytesRead } = await handle.read(buffer, offset, buffer.length - offset, null);
+        if (bytesRead === 0) break;
+        offset += bytesRead;
+      }
+      if (offset !== opened.size) throw new Error('Input changed size while it was being read.');
+      return buffer.subarray(0, offset).toString('utf8');
+    }
     return await handle.readFile('utf8');
   } finally { await handle.close(); }
 }

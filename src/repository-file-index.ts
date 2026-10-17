@@ -1,9 +1,10 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { readdir, stat } from 'node:fs/promises';
+import { opendir, stat } from 'node:fs/promises';
 import type { Dirent, Stats } from 'node:fs';
 import { resolve } from 'node:path';
 import { isMissingPathError } from './contract-value-helpers.ts';
 import { readRootBoundText, resolveRootBoundPath } from './root-bound-input.ts';
+import { RepositoryReadBudget, type RepositoryReadLimits } from './repository-read-budget.ts';
 
 export const IGNORED_REPOSITORY_DIRECTORIES: ReadonlySet<string> = new Set([
   '.git', '.astro', '.svelte-kit', 'coverage', 'dist', 'node_modules', 'storybook-static', 'target'
@@ -18,8 +19,12 @@ export class RepositoryFileIndex {
   private readonly trees = new Map<string, Promise<readonly string[]>>();
   private readonly analyses = new Map<string, { source: string; value: unknown }>();
   private readonly counts = { fileReads: 0, directoryReads: 0, metadataReads: 0 };
+  private readonly budget: RepositoryReadBudget;
 
-  constructor(root: string) { this.root = resolve(root); }
+  constructor(root: string, limits?: Partial<RepositoryReadLimits>) {
+    this.root = resolve(root);
+    this.budget = new RepositoryReadBudget(limits);
+  }
 
   get ioCounts(): Readonly<typeof this.counts> { return { ...this.counts }; }
 
@@ -35,7 +40,7 @@ export class RepositoryFileIndex {
   readText(path: string): Promise<string> {
     return this.memoize(this.texts, path, () => {
       this.counts.fileReads++;
-      return readRootBoundText(this.root, path);
+      return readRootBoundText(this.root, path, size => this.budget.reserveRead(path, size));
     });
   }
 
@@ -46,6 +51,7 @@ export class RepositoryFileIndex {
       const info = await stat(target);
       const current = await resolveRootBoundPath(this.root, path);
       if (current !== target) throw new Error('Repository input changed while it was being inspected.');
+      if (info.isFile()) this.budget.inspectFile(path);
       return info;
     });
   }
@@ -58,14 +64,21 @@ export class RepositoryFileIndex {
       if (!(await this.isDirectory(path))) return [];
       const target = await resolveRootBoundPath(this.root, path);
       this.counts.directoryReads++;
-      const entries = await readdir(target, { withFileTypes: true });
+      const entries: Dirent[] = [];
+      // Stream directory entries so a wide directory cannot allocate an unbounded list.
+      for await (const entry of await opendir(target)) {
+        const child = `${path}/${entry.name}`;
+        this.budget.inspectPath(child);
+        if (entry.isFile()) this.budget.inspectFile(child);
+        entries.push(entry);
+      }
       const current = await resolveRootBoundPath(this.root, path);
       const after = await stat(current);
       const before = await this.stat(path);
       if (current !== target || before.dev !== after.dev || before.ino !== after.ino) {
         throw new Error('Repository directory changed while it was being inspected.');
       }
-      return entries;
+      return entries.sort((left, right) => left.name < right.name ? -1 : left.name > right.name ? 1 : 0);
     });
   }
 
@@ -102,6 +115,9 @@ export class RepositoryFileIndex {
   private memoize<T>(cache: Map<string, Promise<T>>, path: string, load: () => Promise<T>): Promise<T> {
     let value = cache.get(path);
     if (value === undefined) {
+      // Reject before caching so failed probes cannot grow the maps past maxPaths.
+      try { this.budget.inspectPath(path); }
+      catch (error) { return Promise.reject(error); }
       value = Promise.resolve().then(load);
       cache.set(path, value);
     }
