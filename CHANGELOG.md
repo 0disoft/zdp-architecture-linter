@@ -2,6 +2,8 @@
 
 ## 미게시 변경 (Unreleased)
 
+- `doctor`의 카탈로그·검증·저장소 계약 확인이 하나의 `ValidationContext`와 로딩 결과·실패를 공유하도록 바꿨다.
+
 - `validate --scope repository`의 기본 실행을 사전 검사와 저장소 규칙으로 제한하고, `check-split`은 분리 규칙만 실행해 관련 없는 전역 규칙·fixture 검증을 생략한다. 명시한 rule·group과 severity 필터는 유지한다.
 
 - 저장소 검증기의 파일 읽기와 디렉터리 탐색을 검증 실행별 공유 인덱스로 통합했다. `xcut-*`, core 등 저장소별 검사와 자동화 검사에 루트 경계 검증을 적용해 외부 심볼릭 링크·junction을 통한 읽기를 차단한다.

@@ -1,4 +1,7 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
+import * as catalogLoader from '../src/catalog-loader.ts';
+import * as serviceLoader from '../src/service-schema-validation.ts';
+import * as contextLoader from '../src/validation-context.ts';
 import {
   createArchitectureDoctorReport,
   formatArchitectureDoctorReportText
@@ -10,6 +13,45 @@ import {
 } from './cli-test-helpers.ts';
 
 describe('architecture doctor report', () => {
+  test('loads catalogs and the service contract once for all report checks', async () => {
+    await withArchitectureFiles(createMinimalArchitectureFiles({ 'repo/service.yaml': '{}' }), async ({ architectureRoot, repositoryRoot }) => {
+      const catalogs = spyOn(catalogLoader, 'loadArchitectureCatalogs');
+      const contracts = spyOn(serviceLoader, 'loadRepositoryServiceContract');
+      const contexts = spyOn(contextLoader, 'loadValidationContext');
+      try {
+        const report = await createArchitectureDoctorReport({ architectureRoot, repositoryRoot });
+        expect(catalogs).toHaveBeenCalledTimes(1);
+        expect(contracts).toHaveBeenCalledTimes(1);
+        expect(contexts).toHaveBeenCalledTimes(1);
+        expect(report.checks.find(check => check.id === 'architecture.catalog_load')?.status).toBe('ok');
+        expect(report.checks.find(check => check.id === 'architecture.validate')?.message).toStartWith('validate completed');
+        expect(report.checks.find(check => check.id === 'repository.service_yaml')?.status).toBe('ok');
+      } finally { catalogs.mockRestore(); contracts.mockRestore(); contexts.mockRestore(); }
+    });
+  });
+
+  test.each([
+    { file: 'catalogs/services.yaml', source: '[invalid', serviceLoads: 0, catalogStatus: 'error' },
+    { file: 'schemas/event.schema.json', source: '{invalid', serviceLoads: 0, catalogStatus: 'error' },
+    { file: 'repo/service.yaml', source: '[invalid', serviceLoads: 1, catalogStatus: 'ok' },
+    { file: 'schemas/event.schema.json', source: '{"type":"object","required":["missing_field"]}', serviceLoads: 1, catalogStatus: 'ok' }
+  ])('reports cached input failures without retrying $file', async ({ file, source, serviceLoads, catalogStatus }) => {
+    await withArchitectureFiles(createMinimalArchitectureFiles({ 'repo/service.yaml': '{}', [file]: source }), async ({ architectureRoot, repositoryRoot }) => {
+      const catalogs = spyOn(catalogLoader, 'loadArchitectureCatalogs');
+      const contracts = spyOn(serviceLoader, 'loadRepositoryServiceContract');
+      const contexts = spyOn(contextLoader, 'loadValidationContext');
+      try {
+        const report = await createArchitectureDoctorReport({ architectureRoot, repositoryRoot });
+        expect(report.status).toBe('error');
+        expect(catalogs).toHaveBeenCalledTimes(1);
+        expect(contracts).toHaveBeenCalledTimes(serviceLoads);
+        expect(contexts).toHaveBeenCalledTimes(1);
+        expect(report.checks.find(check => check.id === 'architecture.catalog_load')?.status).toBe(catalogStatus);
+        expect(report.checks.find(check => check.id === 'architecture.validate')?.status).toBe('error');
+        expect(report.checks.some(check => check.id === 'repository.service_yaml')).toBe(true);
+      } finally { catalogs.mockRestore(); contracts.mockRestore(); contexts.mockRestore(); }
+    });
+  });
   test('reports a healthy minimal architecture root', async () => {
     await withArchitectureFiles(
       createMinimalArchitectureFiles({}),

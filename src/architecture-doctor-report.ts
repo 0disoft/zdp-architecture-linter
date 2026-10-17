@@ -2,10 +2,9 @@ import { execFile } from 'node:child_process';
 import { access, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { loadArchitectureCatalogs } from './catalog-loader.ts';
 import type { ValidationResult } from './diagnostics.ts';
 import { buildHardenedGitArgs } from './git-command.ts';
-import { loadRepositoryServiceContract } from './service-schema-validation.ts';
+import { loadValidationContext, type ValidationContext } from './validation-context.ts';
 import { validateArchitecture } from './validation.ts';
 
 export { buildHardenedGitArgs } from './git-command.ts';
@@ -62,15 +61,16 @@ export async function createArchitectureDoctorReport(input: {
   const checks: DoctorCheck[] = [];
 
   checks.push(await checkRequiredFiles(input.architectureRoot));
-  checks.push(await checkCatalogLoad(input.architectureRoot));
+  const context = loadValidationContext(input);
+  checks.push(await checkCatalogLoad(context));
 
-  const validation = await runValidation(input);
+  const validation = await runValidation(context);
   checks.push(validation.check);
   checks.push(await checkGitState(input.architectureRoot));
   checks.push(await checkGeneratedBoundary(input.architectureRoot));
 
   if (input.repositoryRoot !== undefined) {
-    checks.push(await checkRepositoryServiceContract(input.repositoryRoot));
+    checks.push(await checkRepositoryServiceContract(context));
   }
 
   return {
@@ -130,9 +130,9 @@ async function checkRequiredFiles(architectureRoot: string): Promise<DoctorCheck
       };
 }
 
-async function checkCatalogLoad(architectureRoot: string): Promise<DoctorCheck> {
+async function checkCatalogLoad(context: Promise<ValidationContext>): Promise<DoctorCheck> {
   try {
-    await loadArchitectureCatalogs(architectureRoot);
+    await context;
 
     return {
       id: 'architecture.catalog_load',
@@ -149,15 +149,12 @@ async function checkCatalogLoad(architectureRoot: string): Promise<DoctorCheck> 
   }
 }
 
-async function runValidation(input: {
-  readonly architectureRoot: string;
-  readonly repositoryRoot?: string;
-}): Promise<{
+async function runValidation(context: Promise<ValidationContext>): Promise<{
   readonly result: ValidationResult;
   readonly check: DoctorCheck;
 }> {
   try {
-    const result = await validateArchitecture(input);
+    const result = await validateArchitecture({ context: await context });
     const summary = summarizeValidation(result);
 
     return {
@@ -263,21 +260,28 @@ async function checkGeneratedBoundary(
 }
 
 async function checkRepositoryServiceContract(
-  repositoryRoot: string
+  context: Promise<ValidationContext>
 ): Promise<DoctorCheck> {
-  const serviceContract = await loadRepositoryServiceContract(repositoryRoot);
-
-  return serviceContract === null
-    ? {
-        id: 'repository.service_yaml',
-        status: 'error',
-        message: 'repository root is missing service.yaml'
-      }
-    : {
-        id: 'repository.service_yaml',
-        status: 'ok',
-        message: 'repository root has service.yaml'
-      };
+  try {
+    const serviceContract = await (await context).getRepositoryServiceContract();
+    return serviceContract === null
+      ? {
+          id: 'repository.service_yaml',
+          status: 'error',
+          message: 'repository root is missing service.yaml'
+        }
+      : {
+          id: 'repository.service_yaml',
+          status: 'ok',
+          message: 'repository root has service.yaml'
+        };
+  } catch {
+    return {
+      id: 'repository.service_yaml',
+      status: 'error',
+      message: 'repository service.yaml could not be checked'
+    };
+  }
 }
 
 function summarizeValidation(result: ValidationResult): {
