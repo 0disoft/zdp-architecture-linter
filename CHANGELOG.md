@@ -2,6 +2,8 @@
 
 ## 미게시 변경 (Unreleased)
 
+- 레지스트리에 진단 코드 목록과 양방향 인덱스를 추가해 모든 `ZDP-*` 코드로 `--rule`을 선택할 수 있게 했다. 공유 코드는 연결된 검증기를 모두 선택하고, revision 비교 전용 코드는 관련 정적 규칙에 연결한다.
+
 - `doctor`의 카탈로그·검증·저장소 계약 확인이 하나의 `ValidationContext`와 로딩 결과·실패를 공유하도록 바꿨다.
 
 - `validate --scope repository`의 기본 실행을 사전 검사와 저장소 규칙으로 제한하고, `check-split`은 분리 규칙만 실행해 관련 없는 전역 규칙·fixture 검증을 생략한다. 명시한 rule·group과 severity 필터는 유지한다.

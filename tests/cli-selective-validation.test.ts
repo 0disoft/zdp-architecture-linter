@@ -6,6 +6,37 @@ import {
 } from './cli-test-helpers.ts';
 
 describe('selective validate CLI', () => {
+  test.each([
+    ['ZDP-CORE-001', 'repository.contract.core'],
+    ['ZDP-XCUT-ERROR-001', 'repository.contract.error-envelope'],
+    ['ZDP-SPLIT-001', 'catalog.splits']
+  ])('accepts diagnostic code %s like its registry selector', async (code, id) => {
+    await withArchitectureFiles(createMinimalArchitectureFiles({
+      'repo/service.yaml': 'service: {repo: zdp-core-platform, id: core}',
+      'catalogs/split-triggers.yaml': 'split_triggers: [{domain: test, future_repo: missing, current_location: test/path, split_when: [evidence]}]'
+    }), async ({ architectureRoot, repositoryRoot }) => {
+      const args = ['validate', '--architecture', architectureRoot, '--repository', repositoryRoot, '--scope', 'repository', '--json', '--rule'];
+      const canonical = await runCli([...args, id]);
+      const diagnostic = await runCli([...args, code]);
+      expect(diagnostic.exitCode).toBe(canonical.exitCode);
+      expect(diagnostic.stderr).toBe('');
+      expect(JSON.parse(diagnostic.stdout)).toEqual(JSON.parse(canonical.stdout));
+    });
+  });
+
+  test('a shared diagnostic code selects both catalog and repository producers', async () => {
+    await withArchitectureFiles(createMinimalArchitectureFiles({
+      'repo/service.yaml': 'service: {repo: missing-repo, id: live}',
+      'catalogs/services.yaml': 'services: [{id: central, repo: missing-repo}]',
+      'fixtures/service-schema/pass/broken.yaml': '[invalid'
+    }), async ({ architectureRoot, repositoryRoot }) => {
+      const result = await runCli(['validate', '--architecture', architectureRoot, '--repository', repositoryRoot, '--rule', 'ZDP-REF-001', '--json']);
+      expect(result.exitCode).toBe(1);
+      const diagnostics = JSON.parse(result.stdout).diagnostics as { ruleId: string; file: string }[];
+      expect(diagnostics.some(d => d.ruleId === 'ZDP-REF-001' && d.file === 'catalogs/services.yaml')).toBe(true);
+      expect(diagnostics.some(d => d.ruleId === 'ZDP-REF-001' && d.file === 'service.yaml')).toBe(true);
+    });
+  });
   test('runs only the selected rule and severity', async () => {
     await withArchitectureFiles(
       createArchitectureWithRepositoryWarningAndApiErrors(),

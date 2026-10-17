@@ -1,14 +1,47 @@
 import { describe, expect, test } from 'bun:test';
+import { readdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import type { Diagnostic } from '../src/diagnostics.ts';
 import {
   VALIDATION_RULE_REGISTRY,
   filterDiagnosticsForSelection,
   isValidationRuleSelected,
   resolveValidationRuleSelection,
-  validationSelectionUsesInput
+  validationSelectionUsesInput,
+  getDiagnosticCodesForValidationRule,
+  getValidationRulesForDiagnosticCode
 } from '../src/rule-registry.ts';
 
 describe('validation rule registry', () => {
+  test('indexes every declared code in both directions without dropping shared producers', () => {
+    for (const metadata of VALIDATION_RULE_REGISTRY) {
+      const codes = getDiagnosticCodesForValidationRule(metadata.id);
+      expect(codes.length).toBeGreaterThan(0);
+      expect(new Set(codes).size).toBe(codes.length);
+      for (const code of codes) {
+        expect(getValidationRulesForDiagnosticCode(code).map(rule => rule.id)).toContain(metadata.id);
+        expect(resolveValidationRuleSelection({ ruleIds: [code] })?.ruleIds?.has(metadata.id)).toBe(true);
+      }
+    }
+    expect(getValidationRulesForDiagnosticCode('ZDP-DATA-003').map(rule => rule.id)).toEqual([
+      'service.data-access', 'repository.service-references'
+    ]);
+    expect(getValidationRulesForDiagnosticCode('ZDP-UNKNOWN-999')).toEqual([]);
+    expect(resolveValidationRuleSelection({ ruleIds: ['ZDP-UNKNOWN-999'] })).toBeNull();
+  });
+
+  test('covers all diagnostic code literals in production source, including comparison-only codes', async () => {
+    const root = join(import.meta.dir, '../src');
+    const files = await readdir(root, { recursive: true });
+    const missing = new Set<string>();
+    for (const file of files.filter(file => file.endsWith('.ts') && file !== 'rule-registry.ts')) {
+      const source = await readFile(join(root, file), 'utf8');
+      for (const code of source.match(/ZDP-[A-Z0-9-]+-\d{3}/g) ?? []) {
+        if (getValidationRulesForDiagnosticCode(code).length === 0) missing.add(code);
+      }
+    }
+    expect([...missing].sort()).toEqual([]);
+  });
   test('accepts the emitted time diagnostic ID as a selector', () => {
     const selection = resolveValidationRuleSelection({ ruleIds: ['ZDP-XCUT-TIME-001'] });
     expect(selection).not.toBeNull();
