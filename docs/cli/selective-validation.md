@@ -12,7 +12,7 @@ Status: Active
 | `--group <group>` | 같은 group의 모든 rule을 선택한다. 반복하거나 쉼표로 여러 group을 전달할 수 있다. |
 | `--severity <error\|warning>` | 해당 severity만 출력한다. 단일 severity로 등록된 rule은 실행 전에도 제외한다. |
 
-`--rule`과 `--group`은 합집합이다. selector가 없으면 전체 registry가 실행된다. 알 수 없는 rule, group, severity는 검증을 시작하지 않고 CLI usage failure로 종료한다.
+`--rule`과 `--group`은 합집합이다. selector가 없으면 `global`·`structure` 스코프는 전체 registry를 실행하고, `repository` 스코프는 사전 검사와 저장소 입력을 사용하는 규칙만 실행한다. 명시한 rule·group은 해당 스코프의 기본 선택을 대체한다. severity만 지정하면 기본 선택을 유지한다. 알 수 없는 rule, group, severity는 검증을 시작하지 않고 CLI usage failure로 종료한다.
 
 ```txt
 zdp-arch validate --architecture ../../docs/zdp-architecture --rule catalog.repositories
@@ -46,4 +46,4 @@ registry ID는 diagnostic `ruleId`와 별개다. 하나의 registry rule은 같�
 
 선택된 rule metadata에 `repository-contract` 입력이 없으면 live `service.yaml`을 읽지 않는다. 예를 들어 `repository.baseline`은 repository root의 기본 파일만 검사하므로 malformed 또는 아직 작성되지 않은 `service.yaml`과 독립적으로 실행할 수 있다.
 
-이 최적화는 선택 실행에만 적용된다. selector 없는 기본 검증은 기존과 동일하게 전체 repository contract를 읽고 모든 규칙을 실행한다.
+selector 없는 `global`·`structure` 검증은 전체 repository contract와 모든 규칙을 검사한다. `repository` 스코프도 선택 저장소의 계약을 읽지만, 전역 카탈로그·서비스 규칙과 아키텍처 fixture 검증은 생략한다.

@@ -620,6 +620,17 @@ export interface ValidationRuleSelection {
   readonly severities: ReadonlySet<DiagnosticSeverity> | null;
 }
 
+/** Repository scope defaults to rules that consume the selected repository. */
+export function applyRepositoryRuleDefaults(selection: ValidationRuleSelection | undefined): ValidationRuleSelection {
+  if (selection?.ruleIds !== null && selection?.ruleIds !== undefined) return selection;
+  return {
+    ruleIds: new Set(VALIDATION_RULE_REGISTRY.filter((metadata: ValidationRuleMetadata) =>
+      metadata.alwaysRun === true || metadata.inputs.some(input => input !== 'architecture')
+    ).map(metadata => metadata.id)),
+    severities: selection?.severities ?? null
+  };
+}
+
 const RULE_METADATA_BY_ID = new Map<string, ValidationRuleMetadata>(
   VALIDATION_RULE_REGISTRY.map((metadata) => [metadata.id, metadata])
 );

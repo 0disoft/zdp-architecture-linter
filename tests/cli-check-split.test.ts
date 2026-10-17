@@ -6,6 +6,18 @@ import {
 } from './cli-test-helpers.ts';
 
 describe('check-split CLI', () => {
+  test('skips unrelated event schemas and fixtures before their files are read', async () => {
+    await withArchitectureFiles(createMinimalArchitectureFiles({
+      'catalogs/events.yaml': 'events: [{id: unrelated, schema_ref: schemas/events/missing.v1.json}]',
+      'fixtures/service-schema/pass/broken.yaml': '[invalid',
+      'fixtures/pass/broken.yaml': '[invalid'
+    }), async ({ architectureRoot }) => {
+      const result = await runCli(['check-split', '--architecture', architectureRoot, '--json']);
+      expect(result.exitCode).toBe(0);
+      expect(result.stderr).toBe('');
+      expect(JSON.parse(result.stdout).diagnostics).toEqual([]);
+    });
+  });
   test('returns split diagnostics without unrelated validation warnings', async () => {
     await withArchitectureFiles(
       createMinimalArchitectureFiles({

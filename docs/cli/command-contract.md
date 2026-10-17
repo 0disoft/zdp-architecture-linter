@@ -28,7 +28,13 @@ Status: Active
 | `list repos` | repository catalog를 필터링해 출력한다. | 없음 | `src/architecture-list-report.ts` |
 | `list services` | service catalog를 필터링해 출력한다. | 없음 | `src/architecture-list-report.ts` |
 
-`validate`의 기본 `--scope global`은 `--repository`를 함께 주더라도 중앙 아키텍처 전체와 선택 저장소를 검증한다. `validate --repository <path> --scope repository`는 저장소 계약 검사 중 다른 운영 자산의 검증일 경과, 미래 검증일, 도메인 만료에 따른 시간 기반 진단만 제외한다. 운영 자산 카탈로그 스키마, 중복 ID, 백업 참조 무결성 및 나머지 아키텍처 규칙은 계속 차단한다. `--scope repository`에는 `--repository`가 필수이며, 다른 명령은 `--scope`를 받지 않는다. 이 모드의 성공은 운영 자산의 최신 상태나 전역 아키텍처 검증 통과를 뜻하지 않는다.
+`validate`의 기본 `--scope global`은 `--repository`를 함께 주더라도 중앙 아키텍처 전체와 선택 저장소를 검증한다.
+
+`validate --repository <path> --scope repository`는 기본적으로 스키마 사전 검사와 선택 저장소 입력을 사용하는 규칙만 실행한다. 전역 `catalog.*`·`service.*` 규칙과 아키텍처 fixture 검증은 실행하지 않는다. 사전 검사의 카탈로그 스키마·중복 ID·운영 자산 백업 참조 무결성과 선택 저장소의 `service.yaml` 스키마·참조·보안 경계 검사는 유지한다. 운영 자산의 검증일 경과·미래 검증일·도메인 만료 진단은 제외한다.
+
+`--scope repository`에는 `--repository`가 필수다. 명시한 `--rule`·`--group`은 기본 규칙 선택을 대체하며, `--severity`만 지정하면 저장소 기본 범위 안에서 필터링한다. 전역 검증 결과는 `--scope global`로 확인한다.
+
+`check-split`은 스키마 사전 검사 후 `catalog.splits`만 실행한다. 관련 없는 이벤트 스키마와 fixture는 읽지 않는다.
 
 `diff`의 `--base`와 `--head`는 비어 있지 않고 앞뒤 또는 제어 공백이 없으며 `-`로 시작하지 않는 Git revision이어야 한다. 현재 작업 트리를 뜻하는 `worktree`는 `--head`에서만 허용한다.
 

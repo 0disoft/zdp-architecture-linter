@@ -152,6 +152,7 @@ import { validateRepositoryLlmsContract } from './xcut-llms-rules.ts';
 import { validateSupportSourceRegistrationFixtures } from './support-source-registry-validation.ts';
 import {
   filterDiagnosticsForSelection,
+  applyRepositoryRuleDefaults,
   isValidationRuleSelected,
   validationSelectionUsesInput,
   type ValidationRuleId,
@@ -366,7 +367,9 @@ async function validateRepositoryContractRegistry(input: {
 export async function validateArchitecture(
   input: ValidateArchitectureInput
 ): Promise<ValidationResult> {
-  const selection = input.selection;
+  const selection = !('context' in input) && input.scope === 'repository'
+    ? applyRepositoryRuleDefaults(input.selection)
+    : input.selection;
   if (!('context' in input) && input.scope === 'repository' && input.repositoryRoot === undefined) {
     throw new Error('Repository validation scope requires a repository root.');
   }

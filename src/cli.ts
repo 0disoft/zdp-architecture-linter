@@ -255,12 +255,10 @@ async function main(argv: readonly string[]): Promise<number> {
         printResult(context.catalogSchemaPreflight.validation, command.json);
         return 1;
       }
-      const result = await validateArchitecture({ context });
-      const splitResult: ValidationResult = {
-        diagnostics: result.diagnostics.filter((diagnostic) => diagnostic.ruleId === 'ZDP-SPLIT-001')
-      };
-      printResult(splitResult, command.json);
-      return hasErrors(splitResult) ? 1 : 0;
+      const selection = resolveValidationRuleSelection({ ruleIds: ['catalog.splits'] })!;
+      const result = await validateArchitecture({ context, selection });
+      printResult(result, command.json);
+      return hasErrors(result) ? 1 : 0;
     }
     if (command.name === 'pack') {
       const context = await loadValidationContext({ architectureRoot: command.architectureRoot });

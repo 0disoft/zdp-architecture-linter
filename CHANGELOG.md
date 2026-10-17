@@ -2,6 +2,8 @@
 
 ## 미게시 변경 (Unreleased)
 
+- `validate --scope repository`의 기본 실행을 사전 검사와 저장소 규칙으로 제한하고, `check-split`은 분리 규칙만 실행해 관련 없는 전역 규칙·fixture 검증을 생략한다. 명시한 rule·group과 severity 필터는 유지한다.
+
 - 저장소 검증기의 파일 읽기와 디렉터리 탐색을 검증 실행별 공유 인덱스로 통합했다. `xcut-*`, core 등 저장소별 검사와 자동화 검사에 루트 경계 검증을 적용해 외부 심볼릭 링크·junction을 통한 읽기를 차단한다.
 
 - JavaScript·TypeScript 파싱 실패를 파일 진단으로 반환하고, 정적 템플릿 문자열을 사용한 로컬 포맷 호출과 `.mts`·`.cts`·`.mjs`·`.cjs`도 검사한다.
