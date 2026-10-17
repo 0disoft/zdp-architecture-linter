@@ -787,7 +787,7 @@ async function validateArchitectureContext(
         ? []
         : validateRepositoryServiceDomainContract(repositoryServiceContract.value)
   );
-  const repositoryAutomationDiagnostics = runSelectedRule(
+  const repositoryAutomationDiagnosticsPromise = runSelectedRuleAsync(
     selection,
     'repository.automation',
     () =>
@@ -809,7 +809,8 @@ async function validateArchitectureContext(
     repositoryBaselineDiagnostics,
     repositoryMarkdownDiagnostics,
     repositoryContractDiagnostics,
-    repositoryServiceDiagnostics
+    repositoryServiceDiagnostics,
+    repositoryAutomationDiagnostics
   ] = await runTasksInOrder<readonly Diagnostic[]>([
     () => catalogEventDiagnosticsPromise,
     () => fixtureDiagnosticsPromise,
@@ -819,7 +820,8 @@ async function validateArchitectureContext(
     () => repositoryBaselineDiagnosticsPromise,
     () => repositoryMarkdownDiagnosticsPromise,
     () => repositoryContractDiagnosticsPromise,
-    () => repositoryServiceDiagnosticsPromise
+    () => repositoryServiceDiagnosticsPromise,
+    () => repositoryAutomationDiagnosticsPromise
   ]);
 
   const repositoryServiceContractCatalog = graph.repositoryServiceContractCatalog;

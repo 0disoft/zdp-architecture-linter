@@ -1,5 +1,6 @@
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { readRepositoryText, repositoryFiles } from '../repository-file-index.ts';
+import { isMissingPathError } from '../contract-value-helpers.ts';
+import { basename } from 'node:path';
 import type { Diagnostic } from '../diagnostics.ts';
 import type { RepositoryIndex } from '../repository-rules.ts';
 
@@ -116,11 +117,11 @@ const REQUIRED_FORBIDDEN_SUBMISSION_CLASSES = [
 
 const STALE_BOT_REQUIRED_EXEMPT_LABELS = ['bug', 'security'] as const;
 
-export function validateRepositoryAutomationContract(input: {
+export async function validateRepositoryAutomationContract(input: {
   readonly repositoryRoot?: string;
   readonly repositoryServiceContract: unknown;
   readonly repositoryIndex: RepositoryIndex;
-}): readonly Diagnostic[] {
+}): Promise<readonly Diagnostic[]> {
   if (!isRecord(input.repositoryServiceContract)) {
     return [];
   }
@@ -172,23 +173,23 @@ export function validateRepositoryAutomationContract(input: {
 
   return [
     ...validateCiContract(ci),
-    ...validateDependencyUpdateBotConflict({
+    ...await validateDependencyUpdateBotConflict({
       dependencyUpdates,
       repositoryRoot: input.repositoryRoot
     }),
     ...validateRulesetStatusChecks(ci, ruleset),
-    ...validateReleaseHelperPolicy({
+    ...await validateReleaseHelperPolicy({
       releaseHelper,
       repositoryRoot: input.repositoryRoot
     }),
-    ...validateTemplateSubmissionWarnings({
+    ...await validateTemplateSubmissionWarnings({
       repositoryRoot: input.repositoryRoot,
       templates
     }),
     ...validateAutoMergeGuards(autoMerge),
     ...validateStaleBotSafety(staleBot),
-    ...validateWorkflowSupplyChain(input.repositoryRoot),
-    ...validateDesktopShellEvidenceCi({
+    ...await validateWorkflowSupplyChain(input.repositoryRoot),
+    ...await validateDesktopShellEvidenceCi({
       ci,
       repoName,
       repositoryRoot: input.repositoryRoot
@@ -196,15 +197,15 @@ export function validateRepositoryAutomationContract(input: {
   ];
 }
 
-function validateWorkflowSupplyChain(repositoryRoot: string | undefined): readonly Diagnostic[] {
+async function validateWorkflowSupplyChain(repositoryRoot: string | undefined): Promise<readonly Diagnostic[]> {
   if (repositoryRoot === undefined) {
     return [];
   }
 
   const diagnostics: Diagnostic[] = [];
 
-  for (const workflowPath of collectWorkflowFiles(repositoryRoot)) {
-    const workflowText = readTextFile(join(repositoryRoot, workflowPath));
+  for (const workflowPath of await collectWorkflowFiles(repositoryRoot)) {
+    const workflowText = await readRepositoryText(repositoryRoot, workflowPath);
     const actionReferences = [
       ...workflowText.matchAll(/^\s*(?:-\s+)?uses:\s+([^\s#]+)/gm)
     ].map((match) => match[1] ?? '');
@@ -272,19 +273,19 @@ function validateCiContract(ci: Record<string, unknown> | null): readonly Diagno
   return [];
 }
 
-function validateDependencyUpdateBotConflict(input: {
+async function validateDependencyUpdateBotConflict(input: {
   readonly dependencyUpdates: Record<string, unknown> | null;
   readonly repositoryRoot: string | undefined;
-}): readonly Diagnostic[] {
+}): Promise<readonly Diagnostic[]> {
   const serviceContractEnablesBoth =
     input.dependencyUpdates?.renovate_enabled === true &&
     input.dependencyUpdates.dependabot_enabled === true;
   const repositoryHasRenovateConfig =
     input.repositoryRoot !== undefined &&
-    hasAnyPath(input.repositoryRoot, RENOVATE_CONFIG_PATHS);
+    await hasAnyPath(input.repositoryRoot, RENOVATE_CONFIG_PATHS);
   const repositoryHasDependabotConfig =
     input.repositoryRoot !== undefined &&
-    hasAnyPath(input.repositoryRoot, DEPENDABOT_CONFIG_PATHS);
+    await hasAnyPath(input.repositoryRoot, DEPENDABOT_CONFIG_PATHS);
 
   if (!serviceContractEnablesBoth && !(repositoryHasRenovateConfig && repositoryHasDependabotConfig)) {
     return [];
@@ -327,14 +328,14 @@ function validateRulesetStatusChecks(
   ];
 }
 
-function validateReleaseHelperPolicy(input: {
+async function validateReleaseHelperPolicy(input: {
   readonly releaseHelper: Record<string, unknown> | null;
   readonly repositoryRoot: string | undefined;
-}): readonly Diagnostic[] {
+}): Promise<readonly Diagnostic[]> {
   const serviceContractEnablesReleaseHelper = input.releaseHelper?.enabled === true;
   const repositoryHasReleaseHelperConfig =
     input.repositoryRoot !== undefined &&
-    hasAnyPath(input.repositoryRoot, RELEASE_HELPER_CONFIG_PATHS);
+    await hasAnyPath(input.repositoryRoot, RELEASE_HELPER_CONFIG_PATHS);
 
   if (!serviceContractEnablesReleaseHelper && !repositoryHasReleaseHelperConfig) {
     return [];
@@ -357,14 +358,14 @@ function validateReleaseHelperPolicy(input: {
   ];
 }
 
-function validateTemplateSubmissionWarnings(input: {
+async function validateTemplateSubmissionWarnings(input: {
   readonly repositoryRoot: string | undefined;
   readonly templates: Record<string, unknown> | null;
-}): readonly Diagnostic[] {
+}): Promise<readonly Diagnostic[]> {
   const issueTemplateFiles =
     input.repositoryRoot === undefined
       ? []
-      : collectTemplateFiles(
+      : await collectTemplateFiles(
           input.repositoryRoot,
           ISSUE_TEMPLATE_SINGLE_FILE_PATHS,
           ISSUE_TEMPLATE_DIRECTORIES
@@ -372,7 +373,7 @@ function validateTemplateSubmissionWarnings(input: {
   const pullRequestTemplateFiles =
     input.repositoryRoot === undefined
       ? []
-      : collectTemplateFiles(
+      : await collectTemplateFiles(
           input.repositoryRoot,
           PULL_REQUEST_TEMPLATE_SINGLE_FILE_PATHS,
           PULL_REQUEST_TEMPLATE_DIRECTORIES
@@ -390,11 +391,11 @@ function validateTemplateSubmissionWarnings(input: {
     input.templates?.pr_template_secret_warning !== true;
   const missingForbiddenClasses =
     !hasRequiredForbiddenSubmissionClasses(input.templates);
-  const issueTemplateTextMissingWarning = templateFilesMissWarning(
-    issueTemplateFiles
+  const issueTemplateTextMissingWarning = await templateFilesMissWarning(
+    input.repositoryRoot, issueTemplateFiles
   );
-  const pullRequestTemplateTextMissingWarning = templateFilesMissWarning(
-    pullRequestTemplateFiles
+  const pullRequestTemplateTextMissingWarning = await templateFilesMissWarning(
+    input.repositoryRoot, pullRequestTemplateFiles
   );
 
   if (
@@ -475,11 +476,11 @@ function validateStaleBotSafety(
   ];
 }
 
-function validateDesktopShellEvidenceCi(input: {
+async function validateDesktopShellEvidenceCi(input: {
   readonly ci: Record<string, unknown> | null;
   readonly repoName: string | null;
   readonly repositoryRoot: string | undefined;
-}): readonly Diagnostic[] {
+}): Promise<readonly Diagnostic[]> {
   const contract =
     input.repoName === null
       ? undefined
@@ -493,14 +494,9 @@ function validateDesktopShellEvidenceCi(input: {
 
   const workflowNames = readStringArray(input.ci?.workflow_names);
   const serviceContractHasWorkflowName = workflowNames.includes(contract.workflowName);
-  const workflowPath =
-    input.repositoryRoot === undefined
-      ? null
-      : join(input.repositoryRoot, contract.workflowPath);
-  const workflowText =
-    workflowPath !== null && isFile(workflowPath)
-      ? readTextFile(workflowPath)
-      : null;
+  const workflowText = input.repositoryRoot !== undefined && await repositoryFiles(input.repositoryRoot).isFile(contract.workflowPath)
+    ? await readRepositoryText(input.repositoryRoot, contract.workflowPath)
+    : null;
   const repositoryWorkflowIsValid =
     workflowText === null
       ? input.repositoryRoot === undefined
@@ -547,51 +543,43 @@ function createAutomationDiagnostic(
   };
 }
 
-function hasAnyPath(root: string, paths: readonly string[]): boolean {
-  return paths.some((path) => existsSync(join(root, path)));
-}
-
-function collectTemplateFiles(
-  root: string,
-  filePaths: readonly string[],
-  directoryPaths: readonly string[]
-): readonly string[] {
-  const directFiles = filePaths
-    .map((path) => join(root, path))
-    .filter(isFile);
-  const directoryFiles = directoryPaths.flatMap((directoryPath) =>
-    collectTemplateFilesFromDirectory(join(root, directoryPath))
-  );
-
-  return [...directFiles, ...directoryFiles];
-}
-
-function collectTemplateFilesFromDirectory(directory: string): readonly string[] {
-  if (!isDirectory(directory)) {
-    return [];
+async function hasAnyPath(root: string, paths: readonly string[]): Promise<boolean> {
+  for (const path of paths) {
+    try { await repositoryFiles(root).stat(path); return true; }
+    catch (error) { if (!isMissingPathError(error)) throw error; }
   }
-
-  return readdirSync(directory)
-    .map((entry) => join(directory, entry))
-    .filter((path) => isFile(path) && hasTemplateExtension(path) && !isIssueTemplateConfig(path));
+  return false;
 }
 
-function collectWorkflowFiles(root: string): readonly string[] {
-  const workflowDirectory = join(root, '.github/workflows');
-
-  if (!isDirectory(workflowDirectory)) {
-    return [];
+async function collectTemplateFiles(root: string, filePaths: readonly string[], directoryPaths: readonly string[]): Promise<readonly string[]> {
+  const files = repositoryFiles(root);
+  const found: string[] = [];
+  for (const path of filePaths) if (await files.isFile(path)) found.push(path);
+  for (const directory of directoryPaths) {
+    for (const entry of await files.readDirectory(directory)) {
+      const path = `${directory}/${entry.name}`;
+      if (hasTemplateExtension(entry.name) && !isIssueTemplateConfig(entry.name) && await files.isFile(path)) {
+        found.push(path);
+      }
+    }
   }
-
-  return readdirSync(workflowDirectory)
-    .filter((entry) => entry.toLowerCase().endsWith('.yml') || entry.toLowerCase().endsWith('.yaml'))
-    .filter((entry) => isFile(join(workflowDirectory, entry)))
-    .map((entry) => `.github/workflows/${entry}`)
-    .sort();
+  return found;
 }
 
-function templateFilesMissWarning(paths: readonly string[]): boolean {
-  return paths.some((path) => !templateTextIncludesForbiddenSubmissionWarnings(readTextFile(path)));
+async function collectWorkflowFiles(root: string): Promise<readonly string[]> {
+  const files = repositoryFiles(root);
+  const found: string[] = [];
+  for (const entry of await files.readDirectory('.github/workflows')) {
+    const path = `.github/workflows/${entry.name}`;
+    if (/\.ya?ml$/i.test(entry.name) && await files.isFile(path)) found.push(path);
+  }
+  return found.sort();
+}
+
+async function templateFilesMissWarning(root: string | undefined, paths: readonly string[]): Promise<boolean> {
+  if (root === undefined) return false;
+  const texts = await Promise.all(paths.map(path => readRepositoryText(root, path)));
+  return texts.some(text => !templateTextIncludesForbiddenSubmissionWarnings(text));
 }
 
 function templateTextIncludesForbiddenSubmissionWarnings(text: string): boolean {
@@ -630,10 +618,6 @@ function hasRequiredForbiddenSubmissionClasses(
   );
 }
 
-function readTextFile(path: string): string {
-  return readFileSync(path, 'utf8');
-}
-
 function hasTemplateExtension(path: string): boolean {
   const normalized = path.toLowerCase();
 
@@ -644,22 +628,6 @@ function isIssueTemplateConfig(path: string): boolean {
   const fileName = basename(path).toLowerCase();
 
   return fileName === 'config.yml' || fileName === 'config.yaml';
-}
-
-function isFile(path: string): boolean {
-  try {
-    return statSync(path).isFile();
-  } catch {
-    return false;
-  }
-}
-
-function isDirectory(path: string): boolean {
-  try {
-    return statSync(path).isDirectory();
-  } catch {
-    return false;
-  }
 }
 
 function sameStringSet(

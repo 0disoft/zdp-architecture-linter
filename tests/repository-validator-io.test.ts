@@ -14,6 +14,9 @@ import { validateRepositoryA11yContract } from '../src/xcut-a11y-rules.ts';
 import { validateRepositoryPerformanceContract } from '../src/xcut-perf-rules.ts';
 import { validateRepositoryCoreContract } from '../src/core-contract-rules.ts';
 import { validateRepositoryBaselineFiles } from '../src/repository-baseline-rules.ts';
+import { validateRepositoryAutomationContract } from '../src/rules/automation-rules.ts';
+import { buildRepositoryIndex } from '../src/repository-rules.ts';
+import { RepositoryFileIndex, readRepositoryText, withRepositoryFiles } from '../src/repository-file-index.ts';
 
 test('registry rules share service content and overlapping trees without changing diagnostics', async () => {
   const contract = { service: { id: 'test', repo: 'test' }, domain: { user_facing: true, public_api: true }, runtime: { framework: 'astro' } };
@@ -79,6 +82,31 @@ test('core contracts and baseline metadata enforce the same selected root', asyn
         repositoryRoot, repositoryServiceContract: { service: { repo: 'zdp-core-platform' } }
       })).rejects.toThrow('outside the selected root');
       await expect(validateRepositoryBaselineFiles(repositoryRoot)).rejects.toThrow('outside the selected root');
+    } finally { await rm(outside, { recursive: true, force: true }); }
+  });
+});
+
+test('automation checks share workflow reads and reject escaping workflow directories', async () => {
+  const repositoryIndex = buildRepositoryIndex({ repositories: [{ name: 'zdp-desktop-wails', repo_stage: 'deploy_unit' }] });
+  await withArchitectureFiles(createMinimalArchitectureFiles({
+    'repo/service.yaml': '{}', 'repo/.github/workflows/wails-windows-smoke.yml': 'name: Wails Windows Smoke'
+  }), async ({ repositoryRoot }) => {
+    const files = new RepositoryFileIndex(repositoryRoot);
+    const validate = () => validateRepositoryAutomationContract({
+      repositoryRoot, repositoryIndex, repositoryServiceContract: { service: { repo: 'zdp-desktop-wails' } }
+    });
+    await withRepositoryFiles(files, () => Promise.all([
+      validate(), readRepositoryText(repositoryRoot, '.github/workflows/wails-windows-smoke.yml')
+    ]));
+    expect(files.ioCounts.fileReads).toBe(1);
+    expect(files.ioCounts.directoryReads).toBe(1);
+    const outside = await mkdtemp(join(tmpdir(), 'zdp-workflow-outside-'));
+    try {
+      await writeFile(join(outside, 'ci.yml'), 'name: Outside');
+      const workflows = join(repositoryRoot, '.github/workflows');
+      await rm(workflows, { recursive: true, force: true });
+      await symlink(outside, workflows, process.platform === 'win32' ? 'junction' : 'dir');
+      await expect(validate()).rejects.toThrow('outside the selected root');
     } finally { await rm(outside, { recursive: true, force: true }); }
   });
 });

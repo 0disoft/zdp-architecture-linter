@@ -51,8 +51,8 @@ const repositoryIndex = buildRepositoryIndex({
 });
 
 describe('repository automation contracts', () => {
-  test('passes when a deploy unit declares CI and matching ruleset checks', () => {
-    const diagnostics = validateRepositoryAutomationContract({
+  test('passes when a deploy unit declares CI and matching ruleset checks', async () => {
+    const diagnostics = await validateRepositoryAutomationContract({
       repositoryIndex,
       repositoryServiceContract: createServiceContract({
         automation: {
@@ -75,8 +75,8 @@ describe('repository automation contracts', () => {
     expect(diagnostics).toEqual([]);
   });
 
-  test('passes when CI is disabled with an explicit missing reason', () => {
-    const diagnostics = validateRepositoryAutomationContract({
+  test('passes when CI is disabled with an explicit missing reason', async () => {
+    const diagnostics = await validateRepositoryAutomationContract({
       repositoryIndex,
       repositoryServiceContract: createServiceContract({
         automation: {
@@ -101,7 +101,7 @@ describe('repository automation contracts', () => {
         'renovate.json': '{ "extends": ["config:recommended"] }\n'
       },
       async (repositoryRoot) => {
-        const diagnostics = validateRepositoryAutomationContract({
+        const diagnostics = await validateRepositoryAutomationContract({
           repositoryRoot,
           repositoryIndex,
           repositoryServiceContract: createServiceContract({
@@ -147,7 +147,7 @@ describe('repository automation contracts', () => {
         ].join('\n')
       },
       async (repositoryRoot) => {
-        const diagnostics = validateRepositoryAutomationContract({
+        const diagnostics = await validateRepositoryAutomationContract({
           repositoryRoot,
           repositoryIndex,
           repositoryServiceContract: createServiceContract({
@@ -180,7 +180,7 @@ describe('repository automation contracts', () => {
         ].join('\n')
       },
       async (repositoryRoot) => {
-        const diagnostics = validateRepositoryAutomationContract({
+        const diagnostics = await validateRepositoryAutomationContract({
           repositoryRoot,
           repositoryIndex,
           repositoryServiceContract: createServiceContract({
@@ -209,8 +209,8 @@ describe('repository automation contracts', () => {
     );
   });
 
-  test('skips non-deploy-unit repository service contracts', () => {
-    const diagnostics = validateRepositoryAutomationContract({
+  test('skips non-deploy-unit repository service contracts', async () => {
+    const diagnostics = await validateRepositoryAutomationContract({
       repositoryIndex,
       repositoryServiceContract: createServiceContract({
         service: {
@@ -223,8 +223,8 @@ describe('repository automation contracts', () => {
     expect(diagnostics).toEqual([]);
   });
 
-  test('warns when a deploy unit omits the CI contract', () => {
-    const diagnostics = validateRepositoryAutomationContract({
+  test('warns when a deploy unit omits the CI contract', async () => {
+    const diagnostics = await validateRepositoryAutomationContract({
       repositoryIndex,
       repositoryServiceContract: createServiceContract()
     });
@@ -241,8 +241,8 @@ describe('repository automation contracts', () => {
     ]);
   });
 
-  test('warns when disabled CI omits a missing reason', () => {
-    const diagnostics = validateRepositoryAutomationContract({
+  test('warns when disabled CI omits a missing reason', async () => {
+    const diagnostics = await validateRepositoryAutomationContract({
       repositoryIndex,
       repositoryServiceContract: createServiceContract({
         automation: {
@@ -269,8 +269,8 @@ describe('repository automation contracts', () => {
     ]);
   });
 
-  test('warns when Renovate and Dependabot are both enabled in service.yaml', () => {
-    const diagnostics = validateRepositoryAutomationContract({
+  test('warns when Renovate and Dependabot are both enabled in service.yaml', async () => {
+    const diagnostics = await validateRepositoryAutomationContract({
       repositoryIndex,
       repositoryServiceContract: createServiceContract({
         automation: {
@@ -314,7 +314,7 @@ describe('repository automation contracts', () => {
         '.github/dependabot.yml': 'version: 2\nupdates: []\n'
       },
       async (repositoryRoot) => {
-        const diagnostics = validateRepositoryAutomationContract({
+        const diagnostics = await validateRepositoryAutomationContract({
           repositoryRoot,
           repositoryIndex,
           repositoryServiceContract: createServiceContract({
@@ -354,8 +354,8 @@ describe('repository automation contracts', () => {
     );
   });
 
-  test('warns when ruleset checks drift from CI required checks', () => {
-    const diagnostics = validateRepositoryAutomationContract({
+  test('warns when ruleset checks drift from CI required checks', async () => {
+    const diagnostics = await validateRepositoryAutomationContract({
       repositoryIndex,
       repositoryServiceContract: createServiceContract({
         automation: {
@@ -386,8 +386,8 @@ describe('repository automation contracts', () => {
     ]);
   });
 
-  test('passes when release helper declares version and changelog policies', () => {
-    const diagnostics = validateRepositoryAutomationContract({
+  test('passes when release helper declares version and changelog policies', async () => {
+    const diagnostics = await validateRepositoryAutomationContract({
       repositoryIndex,
       repositoryServiceContract: createServiceContract({
         automation: {
@@ -410,8 +410,8 @@ describe('repository automation contracts', () => {
     expect(diagnostics).toEqual([]);
   });
 
-  test('warns when release helper is enabled without version and changelog policies', () => {
-    const diagnostics = validateRepositoryAutomationContract({
+  test('warns when release helper is enabled without version and changelog policies', async () => {
+    const diagnostics = await validateRepositoryAutomationContract({
       repositoryIndex,
       repositoryServiceContract: createServiceContract({
         automation: {
@@ -447,7 +447,7 @@ describe('repository automation contracts', () => {
         'release-please-config.json': '{ "packages": { ".": {} } }\n'
       },
       async (repositoryRoot) => {
-        const diagnostics = validateRepositoryAutomationContract({
+        const diagnostics = await validateRepositoryAutomationContract({
           repositoryRoot,
           repositoryIndex,
           repositoryServiceContract: createServiceContract({
@@ -484,7 +484,7 @@ describe('repository automation contracts', () => {
         '.github/PULL_REQUEST_TEMPLATE.md': sensitiveSubmissionWarningText()
       },
       async (repositoryRoot) => {
-        const diagnostics = validateRepositoryAutomationContract({
+        const diagnostics = await validateRepositoryAutomationContract({
           repositoryRoot,
           repositoryIndex,
           repositoryServiceContract: createServiceContract({
@@ -521,7 +521,7 @@ describe('repository automation contracts', () => {
         '.github/PULL_REQUEST_TEMPLATE.md': sensitiveSubmissionWarningText()
       },
       async (repositoryRoot) => {
-        const diagnostics = validateRepositoryAutomationContract({
+        const diagnostics = await validateRepositoryAutomationContract({
           repositoryRoot,
           repositoryIndex,
           repositoryServiceContract: createServiceContract({
@@ -563,7 +563,7 @@ describe('repository automation contracts', () => {
         '.github/PULL_REQUEST_TEMPLATE.md': '## Summary\n'
       },
       async (repositoryRoot) => {
-        const diagnostics = validateRepositoryAutomationContract({
+        const diagnostics = await validateRepositoryAutomationContract({
           repositoryRoot,
           repositoryIndex,
           repositoryServiceContract: createServiceContract({
@@ -602,8 +602,8 @@ describe('repository automation contracts', () => {
     );
   });
 
-  test('passes when auto-merge declares required checks and review guardrails', () => {
-    const diagnostics = validateRepositoryAutomationContract({
+  test('passes when auto-merge declares required checks and review guardrails', async () => {
+    const diagnostics = await validateRepositoryAutomationContract({
       repositoryIndex,
       repositoryServiceContract: createServiceContract({
         automation: {
@@ -627,8 +627,8 @@ describe('repository automation contracts', () => {
     expect(diagnostics).toEqual([]);
   });
 
-  test('warns when auto-merge lacks checks, owner review, or major update guard', () => {
-    const diagnostics = validateRepositoryAutomationContract({
+  test('warns when auto-merge lacks checks, owner review, or major update guard', async () => {
+    const diagnostics = await validateRepositoryAutomationContract({
       repositoryIndex,
       repositoryServiceContract: createServiceContract({
         automation: {
@@ -661,8 +661,8 @@ describe('repository automation contracts', () => {
     ]);
   });
 
-  test('passes when stale bot exempts bug and security issues', () => {
-    const diagnostics = validateRepositoryAutomationContract({
+  test('passes when stale bot exempts bug and security issues', async () => {
+    const diagnostics = await validateRepositoryAutomationContract({
       repositoryIndex,
       repositoryServiceContract: createServiceContract({
         automation: {
@@ -685,8 +685,8 @@ describe('repository automation contracts', () => {
     expect(diagnostics).toEqual([]);
   });
 
-  test('warns when stale bot can close bug or security issues', () => {
-    const diagnostics = validateRepositoryAutomationContract({
+  test('warns when stale bot can close bug or security issues', async () => {
+    const diagnostics = await validateRepositoryAutomationContract({
       repositoryIndex,
       repositoryServiceContract: createServiceContract({
         automation: {
@@ -724,7 +724,7 @@ describe('repository automation contracts', () => {
         '.github/workflows/tauri-contract-evidence.yml': tauriContractEvidenceWorkflow()
       },
       async (repositoryRoot) => {
-        const diagnostics = validateRepositoryAutomationContract({
+        const diagnostics = await validateRepositoryAutomationContract({
           repositoryRoot,
           repositoryIndex,
           repositoryServiceContract: createServiceContract({
@@ -760,7 +760,7 @@ describe('repository automation contracts', () => {
         )
       },
       async (repositoryRoot) => {
-        const diagnostics = validateRepositoryAutomationContract({
+        const diagnostics = await validateRepositoryAutomationContract({
           repositoryRoot,
           repositoryIndex,
           repositoryServiceContract: createServiceContract({
@@ -812,7 +812,7 @@ describe('repository automation contracts', () => {
         ].join('\n')
       },
       async (repositoryRoot) => {
-        const diagnostics = validateRepositoryAutomationContract({
+        const diagnostics = await validateRepositoryAutomationContract({
           repositoryRoot,
           repositoryIndex,
           repositoryServiceContract: createServiceContract({
@@ -854,7 +854,7 @@ describe('repository automation contracts', () => {
         '.github/workflows/wails-windows-smoke.yml': wailsWindowsSmokeWorkflow()
       },
       async (repositoryRoot) => {
-        const diagnostics = validateRepositoryAutomationContract({
+        const diagnostics = await validateRepositoryAutomationContract({
           repositoryRoot,
           repositoryIndex,
           repositoryServiceContract: createServiceContract({
@@ -893,7 +893,7 @@ describe('repository automation contracts', () => {
         )
       },
       async (repositoryRoot) => {
-        const diagnostics = validateRepositoryAutomationContract({
+        const diagnostics = await validateRepositoryAutomationContract({
           repositoryRoot,
           repositoryIndex,
           repositoryServiceContract: createServiceContract({
@@ -959,7 +959,7 @@ describe('repository automation contracts', () => {
         ].join('\n')
       },
       async (repositoryRoot) => {
-        const diagnostics = validateRepositoryAutomationContract({
+        const diagnostics = await validateRepositoryAutomationContract({
           repositoryRoot,
           repositoryIndex,
           repositoryServiceContract: createServiceContract({
@@ -998,8 +998,8 @@ describe('repository automation contracts', () => {
     );
   });
 
-  test('warns when desktop shell service contract omits the evidence workflow name', () => {
-    const diagnostics = validateRepositoryAutomationContract({
+  test('warns when desktop shell service contract omits the evidence workflow name', async () => {
+    const diagnostics = await validateRepositoryAutomationContract({
       repositoryIndex,
       repositoryServiceContract: createServiceContract({
         service: {
