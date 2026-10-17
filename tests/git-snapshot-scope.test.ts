@@ -36,13 +36,16 @@ test('filters Git entries before payload limits and materializes only architectu
     expect(blobs.every(blob => blob.content.equals(Buffer.from([0, 255, 13, 10])))).toBe(true);
     await expect(readGitTreeBlobs(root, 'HEAD', limits)).rejects.toThrow();
     const { snapshot } = await loadProvenanceSnapshot(root, 'HEAD');
+    const expectedManifest = hashArchitectureInputBlobs(blobs);
     try {
       expect(await readFile(join(snapshot.root, 'ROADMAP.md'))).toEqual(files['ROADMAP.md']!);
-      expect(hashArchitectureInputBlobs(blobs)).toEqual(await hashArchitectureInputs(snapshot.root));
+      expect(snapshot.inputManifest).toEqual(expectedManifest);
+      expect(expectedManifest).toEqual(await hashArchitectureInputs(snapshot.root));
       await expect(access(join(snapshot.root, 'src/unused.bin'))).rejects.toMatchObject({ code: 'ENOENT' });
       await expect(access(join(snapshot.root, 'docs-backup/ignored.md'))).rejects.toMatchObject({ code: 'ENOENT' });
     } finally { await snapshot.cleanup(); }
     await expect(access(snapshot.root)).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(snapshot.inputManifest).toEqual(expectedManifest);
   });
 });
 

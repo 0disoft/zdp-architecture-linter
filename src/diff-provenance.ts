@@ -1,23 +1,17 @@
-import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { open, readFile, readdir, stat } from 'node:fs/promises';
-import { promisify } from 'node:util';
 import { loadArchitectureCatalogs } from './catalog-loader.ts';
 import { validateArchitectureCatalogSchemas } from './catalog-schema-validation.ts';
 import { createValidationContext, type ValidationContext } from './validation-context.ts';
-import { assertSafeSnapshotRef, buildSnapshotGitArgs, loadArchitectureSnapshot } from './git-architecture-snapshot.ts';
+import { loadArchitectureSnapshot } from './git-architecture-snapshot.ts';
 import { resolveRootBoundPath } from './root-bound-input.ts';
-
-const execFileAsync = promisify(execFile);
-const INPUT_ROOTS = ['catalogs', 'rules', 'schemas', 'fixtures', 'docs', 'adr', 'ROADMAP.md'] as const;
-const MAX_FILES = 50000;
-const MAX_TOTAL_BYTES = 256 * 1024 * 1024;
-interface FileDigest { readonly path: string; readonly sha256: string; readonly bytes: number; }
-export interface ArchitectureInputManifest {
-  readonly sha256: string; readonly policySha256: string; readonly schemaSha256: string;
-  readonly fileCount: number; readonly bytes: number; readonly scope: readonly string[];
-}
+import {
+  ARCHITECTURE_INPUT_ROOTS as INPUT_ROOTS, MAX_ARCHITECTURE_INPUT_FILES as MAX_FILES,
+  MAX_ARCHITECTURE_INPUT_BYTES as MAX_TOTAL_BYTES, createArchitectureInputManifest,
+  type ArchitectureFileDigest as FileDigest, type ArchitectureInputManifest
+} from './architecture-input-manifest.ts';
+export type { ArchitectureInputManifest } from './architecture-input-manifest.ts';
 export interface DiffSourceProvenance {
   readonly kind: 'git' | 'worktree'; readonly requestedRef: string; readonly commit: string | null;
   readonly input: ArchitectureInputManifest;
@@ -38,15 +32,10 @@ export async function loadProvenanceSnapshot(root: string, ref?: string): Promis
     snapshot: await loadArchitectureSnapshot({ architectureRoot: root, ref: 'worktree' }),
     source: { kind: 'worktree', requestedRef, commit: null }
   };
-  assertSafeSnapshotRef(requestedRef);
-  const { stdout } = await execFileAsync('git', buildSnapshotGitArgs(root, ['rev-parse', '--verify', '--end-of-options', `${requestedRef}^{commit}`]), {
-    encoding: 'utf8', maxBuffer: 64 * 1024, timeout: 10000
-  });
-  const commit = stdout.trim();
-  if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(commit)) throw new Error('Diff source did not resolve to a full commit id.');
+  const snapshot = await loadArchitectureSnapshot({ architectureRoot: root, ref: requestedRef, scope: 'architecture' });
   return {
-    snapshot: await loadArchitectureSnapshot({ architectureRoot: root, ref: commit, scope: 'architecture' }),
-    source: { kind: 'git', requestedRef, commit }
+    snapshot,
+    source: { kind: 'git', requestedRef, commit: snapshot.resolvedRef! }
   };
 }
 export async function loadDiffValidationContext(architectureRoot: string, observedAt: Date, checkOperationalAssetTimeliness = true): Promise<ValidationContext> {
@@ -95,13 +84,7 @@ export async function hashArchitectureInputs(root: string): Promise<Architecture
     }
     await visit(path, new Set());
   }
-  files.sort((left, right) => left.path < right.path ? -1 : left.path > right.path ? 1 : 0);
-  const digest = (selected: readonly FileDigest[]): string => createHash('sha256').update(JSON.stringify(['architecture-input-manifest/v1', selected])).digest('hex');
-  return {
-    sha256: digest(files), policySha256: digest(files.filter((file) => file.path.startsWith('rules/'))),
-    schemaSha256: digest(files.filter((file) => file.path.startsWith('schemas/'))),
-    fileCount: files.length, bytes: totalBytes, scope: INPUT_ROOTS
-  };
+  return createArchitectureInputManifest(files);
 }
 export function assertManifestUnchanged(before: ArchitectureInputManifest, after: ArchitectureInputManifest): void {
   if (before.sha256 !== after.sha256) throw new Error('Architecture worktree changed during validation; retry against a stable input.');

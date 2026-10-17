@@ -2,6 +2,8 @@
 
 ## 미게시 변경 (Unreleased)
 
+- `diff`의 Git 스냅샷은 `catalogs/`, `rules/`, `schemas/`, `fixtures/`, `docs/`, `adr/`, `ROADMAP.md`만 조회·기록한다. provenance 해시는 읽어 둔 blob Buffer에서 계산해 임시 파일의 재해싱을 생략하고, 디렉터리 생성 공유와 최대 16개 동시 쓰기를 적용했다. 같은 Git ref를 양쪽에 지정하면 스냅샷·검증 결과를 재사용한다. 기존 v1 해시 형식과 worktree 변경 감지는 유지한다.
+
 - JS/TS/JSX source proof와 타임스탬프 검사를 공통 oxc AST·개행 인덱스로 통합했다. 검증 실행 안에서 파싱 결과를 공유하고, 타임스탬프마다 Visitor를 생성하거나 앞부분 문자열을 분할하지 않는다.
 - 오류 envelope·i18n 계약은 YAML/JSON 노드와 JS 객체의 구조·위치를 검사하고, JSX 접근성은 실제 요소와 속성을 검사한다. 주석·문자열 예시와 금지 문구로 인한 오탐·검사 누락을 줄이고, 파싱 실패는 파일 진단으로 반환한다. Markdown 서술과 Svelte/Astro/HTML의 기존 마크업 검사는 유지한다.
 

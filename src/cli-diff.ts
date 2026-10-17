@@ -16,16 +16,20 @@ export async function runCliDiff(command: DiffCommand): Promise<number> {
   const snapshots: Awaited<ReturnType<typeof loadProvenanceSnapshot>>[] = [];
   try {
     const base = await loadProvenanceSnapshot(command.architectureRoot, command.base); snapshots.push(base);
-    const head = await loadProvenanceSnapshot(command.architectureRoot, command.head); snapshots.push(head);
+    const head = base.source.kind === 'git' && command.head === command.base
+      ? base : await loadProvenanceSnapshot(command.architectureRoot, command.head);
+    if (head !== base) snapshots.push(head);
     const [baseInput, headInput, version] = await Promise.all([
-      hashArchitectureInputs(base.snapshot.root), hashArchitectureInputs(head.snapshot.root), readLinterVersion()
+      base.snapshot.inputManifest ?? hashArchitectureInputs(base.snapshot.root),
+      head.snapshot.inputManifest ?? hashArchitectureInputs(head.snapshot.root), readLinterVersion()
     ]);
-    const [baseContext, headContext] = await Promise.all([
-      loadDiffValidationContext(base.snapshot.root, observedAt, command.scope !== 'structure'),
-      loadDiffValidationContext(head.snapshot.root, observedAt, command.scope !== 'structure')
-    ]);
+    const baseContextPromise = loadDiffValidationContext(base.snapshot.root, observedAt, command.scope !== 'structure');
+    const [baseContext, headContext] = await Promise.all([baseContextPromise,
+      head === base ? baseContextPromise : loadDiffValidationContext(head.snapshot.root, observedAt, command.scope !== 'structure')]);
     assertComparablePreflight({ base: baseContext.catalogSchemaPreflight.validation, head: headContext.catalogSchemaPreflight.validation });
-    const [baseValidation, headValidation] = await Promise.all([validateArchitecture({ context: baseContext }), validateArchitecture({ context: headContext })]);
+    const baseValidationPromise = validateArchitecture({ context: baseContext });
+    const [baseValidation, headValidation] = await Promise.all([baseValidationPromise,
+      head === base ? baseValidationPromise : validateArchitecture({ context: headContext })]);
     const result = createArchitectureDiffReport({
       baseCatalogs: baseContext.catalogs, headCatalogs: headContext.catalogs,
       baseDiagnostics: baseValidation.diagnostics, headDiagnostics: headValidation.diagnostics, observedAt,

@@ -40,6 +40,10 @@ Status: Active
 
 `diff`의 `--base`와 `--head`는 비어 있지 않고 앞뒤 또는 제어 공백이 없으며 `-`로 시작하지 않는 Git revision이어야 한다. 현재 작업 트리를 뜻하는 `worktree`는 `--head`에서만 허용한다.
 
+Git revision은 commit으로 한 번 확정한 뒤 `catalogs/`, `rules/`, `schemas/`, `fixtures/`, `docs/`, `adr/`, `ROADMAP.md`만 `ls-tree`·blob 조회 대상으로 삼는다. 검증기와 이벤트 호환성 비교가 사용할 파일만 임시 스냅샷에 기록하며, provenance의 입력·정책·스키마 해시는 메모리 Buffer에서 계산한다. v1 매니페스트 인코딩은 기존과 같고, worktree는 실제 파일을 해싱한 뒤 검증 종료 시 변경 여부를 다시 확인한다. 선택한 Git 입력에는 기존 파일 수·크기·경로·일반 blob 제약을 적용한다.
+
+`--base`와 `--head`에 같은 Git ref 문자열을 지정하면 확정된 commit의 스냅샷·스키마 사전 검사·검증 결과를 공유한다. 양쪽 provenance에는 같은 commit과 입력 해시를 기록한다.
+
 `diff`는 catalog 진단 외에 `schemas/events/*.vN.json`의 버전 호환성도 비교한다. 이미 공개된 같은 버전에서 필수 필드 집합, 기존 property, type, enum 허용값, const, `$ref`, 구조 조합 또는 검증 제약을 호환되지 않게 바꾸거나 기존 버전 파일을 삭제하면 `ZDP-EVENT-004`를 추가한다. 새 파괴적 버전은 `x-zdp-compatibility`에 직전 schema와 실제 소비자 migration Markdown을 연결해야 하며 누락하면 `ZDP-EVENT-005`를 추가한다. `--fail-on-new-error`가 켜져 있으면 두 진단 모두 exit `1`을 만든다.
 
 ## Side effect policy
