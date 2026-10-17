@@ -45,7 +45,7 @@ export async function loadProvenanceSnapshot(root: string, ref?: string): Promis
   const commit = stdout.trim();
   if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(commit)) throw new Error('Diff source did not resolve to a full commit id.');
   return {
-    snapshot: await loadArchitectureSnapshot({ architectureRoot: root, ref: commit }),
+    snapshot: await loadArchitectureSnapshot({ architectureRoot: root, ref: commit, scope: 'architecture' }),
     source: { kind: 'git', requestedRef, commit }
   };
 }

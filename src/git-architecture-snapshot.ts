@@ -20,6 +20,7 @@ export async function loadArchitectureSnapshot(input: {
   readonly architectureRoot: string;
   readonly ref?: string;
   readonly limits?: Partial<SnapshotReadLimits>;
+  readonly scope?: 'architecture';
 }): Promise<ArchitectureSnapshot> {
   input = { ...input, limits: input.limits === undefined ? undefined : { ...input.limits } };
   if (input.ref === undefined || input.ref === 'worktree') {
@@ -28,7 +29,7 @@ export async function loadArchitectureSnapshot(input: {
   const commit = await resolveSnapshotCommit(input.architectureRoot, input.ref);
   const snapshotRoot = await mkdtemp(join(tmpdir(), 'zdp-arch-diff-'));
   try {
-    const files = await readGitTreeBlobs(input.architectureRoot, commit, input.limits);
+    const files = await readGitTreeBlobs(input.architectureRoot, commit, input.limits, input.scope);
     const destinations = new Set<string>();
     for (const file of files) {
       const absolutePath = resolveSnapshotPath(snapshotRoot, file.path);

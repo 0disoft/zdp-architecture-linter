@@ -2,6 +2,7 @@ import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { buildHardenedGitArgs } from './git-command.ts';
 import { parseGitTreePaths } from './git-tree-paths.ts';
+import { ARCHITECTURE_INPUT_ROOTS } from './architecture-input-manifest.ts';
 
 const execFileAsync = promisify(execFile);
 export interface SnapshotReadLimits {
@@ -62,13 +63,15 @@ export function parseGitBatchOutput(output: Buffer, entries: readonly GitTreeBlo
 export async function readGitTreeBlobs(
   repositoryRoot: string,
   commit: string,
-  overrides: Partial<SnapshotReadLimits> = {}
+  overrides: Partial<SnapshotReadLimits> = {},
+  scope: 'all' | 'architecture' = 'all'
 ): Promise<readonly { readonly path: string; readonly content: Buffer }[]> {
   const limits = { ...DEFAULT_SNAPSHOT_READ_LIMITS, ...overrides };
   for (const value of Object.values(limits)) {
     if (!Number.isSafeInteger(value) || value < 1) throw new Error('Snapshot read limits must be positive safe integers.');
   }
-  const { stdout } = await execFileAsync('git', buildHardenedGitArgs(repositoryRoot, ['ls-tree', '-r', '-z', '--long', commit]), {
+  const paths = scope === 'architecture' ? ['--', ...ARCHITECTURE_INPUT_ROOTS] : [];
+  const { stdout } = await execFileAsync('git', buildHardenedGitArgs(repositoryRoot, ['ls-tree', '-r', '-z', '--long', commit, ...paths]), {
     encoding: 'buffer', maxBuffer: 50 * 1024 * 1024, timeout: limits.timeoutMs
   });
   const entries = parseGitTreeEntries(stdout, limits);
