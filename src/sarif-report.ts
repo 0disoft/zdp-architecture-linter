@@ -1,4 +1,5 @@
 import { getDiagnosticFingerprint, getStableDiagnosticFingerprint, type Diagnostic, type ValidationResult } from './diagnostics.ts';
+import { getValidationRulesForDiagnosticCode } from './rule-registry.ts';
 
 const SARIF_SCHEMA_URI = 'https://json.schemastore.org/sarif-2.1.0.json';
 const TOOL_INFORMATION_URI = 'https://github.com/0disoft/zdp-architecture-linter';
@@ -19,7 +20,11 @@ interface SarifRule {
   readonly shortDescription: { readonly text: string; };
   readonly helpUri: string;
   readonly help?: { readonly text: string; };
-  readonly properties?: { readonly sourceProofs: readonly string[]; };
+  readonly properties?: {
+    readonly sourceProofs: readonly string[];
+    readonly validationRuleIds?: readonly string[];
+    readonly comparisonOnly?: boolean;
+  };
 }
 interface SarifResult {
   readonly ruleId: string;
@@ -53,15 +58,31 @@ export function createSarifReport(validation: ValidationResult): SarifLog {
   };
 }
 function createSarifRule(ruleId: string, diagnostics: readonly Diagnostic[]): SarifRule {
-  const sourceProofs = [...new Set(diagnostics.flatMap((diagnostic) => {
-    const sourceProof = toSafeSourceProof(diagnostic.sourceProof);
+  const metadata = getValidationRulesForDiagnosticCode(ruleId);
+  const validationRuleIds = metadata.map(rule => rule.id);
+  const comparisonOnly = metadata.length > 0 && metadata.every(rule => rule.comparisonDiagnosticCodes?.includes(ruleId));
+  const sourceProofs = [...new Set([
+    ...diagnostics.map(diagnostic => diagnostic.sourceProof),
+    ...metadata.flatMap(rule => rule.sourceProof)
+  ].flatMap((proof) => {
+    const sourceProof = toSafeSourceProof(proof);
     return sourceProof === undefined ? [] : [sourceProof];
   }))].sort();
   const helpUri = diagnostics.map((diagnostic) => toSafeHelpUri(diagnostic.helpUri)).find((value): value is string => value !== undefined) ?? DEFAULT_RULE_HELP_URI;
   return {
-    id: ruleId, name: ruleId, shortDescription: { text: `ZDP architecture rule ${ruleId}` }, helpUri,
+    id: ruleId, name: ruleId,
+    shortDescription: { text: metadata.length === 0 ? `ZDP architecture rule ${ruleId}` : [...new Set(metadata.map(rule => rule.description))].join(' ') }, helpUri,
     ...(sourceProofs.length === 0 ? {} : {
-      help: { text: `Source proof:\n${sourceProofs.map((source) => `- ${source}`).join('\n')}` }, properties: { sourceProofs }
+      help: { text: [
+        ...(validationRuleIds.length === 0 ? [] : [`Validation selectors: ${validationRuleIds.join(', ')}`]),
+        ...(comparisonOnly ? ['Revision comparison requires zdp-arch diff --base <ref>; validate selects the related current-input rules.'] : []),
+        `Source proof:\n${sourceProofs.map((source) => `- ${source}`).join('\n')}`
+      ].join('\n') },
+      properties: {
+        sourceProofs,
+        ...(validationRuleIds.length === 0 ? {} : { validationRuleIds }),
+        ...(comparisonOnly ? { comparisonOnly: true } : {})
+      }
     })
   };
 }

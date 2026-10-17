@@ -12,12 +12,14 @@ import {
   type Diagnostic,
   type ValidationResult
 } from './diagnostics.ts';
+import { getValidationRulesForDiagnosticCode, type ValidationRuleMetadata } from './rule-registry.ts';
 
 export interface DiagnosticExplainReport {
   readonly diagnostics: readonly DiagnosticExplanation[];
 }
 
 export interface DiagnosticExplanation extends Diagnostic {
+  readonly validationRules: readonly ValidationRuleMetadata[];
   readonly relatedEdges: readonly ArchitectureGraphEdge[];
   readonly relatedNodes: readonly RelatedGraphNode[];
 }
@@ -49,6 +51,10 @@ export function formatDiagnosticExplainReportText(
     .map((diagnostic) =>
       [
         formatDiagnostic(diagnostic),
+        ...(diagnostic.validationRules.length === 0 ? [] : [
+          `  selectors: ${diagnostic.validationRules.map(rule => rule.id).join(', ')}`,
+          `  sourceProofs: ${[...new Set(diagnostic.validationRules.flatMap(rule => rule.sourceProof))].join(', ')}`
+        ]),
         `  relatedEdges: ${diagnostic.relatedEdges.length}`,
         `  relatedNodes: ${diagnostic.relatedNodes.length}`
       ].join('\n')
@@ -66,6 +72,7 @@ function explainDiagnostic(
 
   return {
     ...diagnostic,
+    validationRules: getValidationRulesForDiagnosticCode(diagnostic.ruleId),
     relatedEdges,
     relatedNodes: findRelatedNodes(graph, relatedEdges)
   };

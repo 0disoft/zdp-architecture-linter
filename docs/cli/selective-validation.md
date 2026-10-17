@@ -42,6 +42,8 @@ zdp-arch validate --architecture ../../docs/zdp-architecture --group repository,
 
 registry ID는 diagnostic `ruleId`와 별개다. 하나의 registry rule은 같은 정책 경계에서 나오는 여러 diagnostic ID를 실행할 수 있다. diagnostic ID의 호환성 계약은 `output-and-exit-codes.md`를 따른다.
 
+`explain`의 각 진단은 `validationRules`에 연결된 규칙 메타데이터를 담고, text 출력은 selector와 정책 원천을 표시한다. SARIF의 `tool.driver.rules[].properties.validationRuleIds`와 `sourceProofs`도 같은 인덱스를 사용한다. revision 비교 전용 코드는 SARIF에 `comparisonOnly: true`와 비교 명령 안내를 추가한다. 기존 `ZDP-*` 출력 ID와 fingerprint 계산은 유지한다.
+
 ## Fail-closed boundary
 
 `catalog.schema-preflight`는 `alwaysRun`이다. 선택 실행에서도 catalog와 rule YAML의 schema preflight를 건너뛰지 않는다. 잘못된 architecture 입력 위에서 일부 validator만 성공한 것처럼 보이게 만들지 않기 위해서다.
