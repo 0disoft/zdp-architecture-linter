@@ -16,11 +16,21 @@ export class RepositoryFileIndex {
   private readonly metadata = new Map<string, Promise<Stats>>();
   private readonly directories = new Map<string, Promise<readonly Dirent[]>>();
   private readonly trees = new Map<string, Promise<readonly string[]>>();
+  private readonly analyses = new Map<string, { source: string; value: unknown }>();
   private readonly counts = { fileReads: 0, directoryReads: 0, metadataReads: 0 };
 
   constructor(root: string) { this.root = resolve(root); }
 
   get ioCounts(): Readonly<typeof this.counts> { return { ...this.counts }; }
+
+  analyze<T>(kind: string, file: string, source: string, create: () => T): T {
+    const key = `${kind}:${file}`;
+    const cached = this.analyses.get(key);
+    if (cached?.source === source) return cached.value as T;
+    const value = create();
+    this.analyses.set(key, { source, value });
+    return value;
+  }
 
   readText(path: string): Promise<string> {
     return this.memoize(this.texts, path, () => {
@@ -102,6 +112,11 @@ export class RepositoryFileIndex {
 // Bind existing validator/helper signatures to one context without a process-global cache.
 // Standalone validators remain root-bound and use fresh, uncached-across-calls readers.
 const activeFiles = new AsyncLocalStorage<RepositoryFileIndex>();
+
+/** Parsed trees live only as long as the validation context; standalone calls stay fresh. */
+export function cachedRepositoryAnalysis<T>(kind: string, file: string, source: string, create: () => T): T {
+  return activeFiles.getStore()?.analyze(kind, file, source, create) ?? create();
+}
 
 export function withRepositoryFiles<T>(files: RepositoryFileIndex | undefined, run: () => T): T {
   return files === undefined ? run() : activeFiles.run(files, run);

@@ -728,7 +728,7 @@ function validateSourceCodeIncludes(input: {
   readonly source: string;
   readonly requiredFragments: readonly string[];
 }): readonly Diagnostic[] {
-  const codeOnlySource = stripCommentsAndStringLiterals(input.source);
+  const codeOnlySource = stripCommentsAndStringLiterals(input.source, input.file);
   const diagnostics: Diagnostic[] = [];
 
   for (const fragment of input.requiredFragments) {
@@ -753,7 +753,7 @@ function validateSourceTestNames(input: {
   readonly source: string;
   readonly requiredNames: readonly string[];
 }): readonly Diagnostic[] {
-  const testNames = extractTestCallNames(input.source);
+  const testNames = extractTestCallNames(input.source, input.file);
   const diagnostics: Diagnostic[] = [];
 
   for (const name of input.requiredNames) {

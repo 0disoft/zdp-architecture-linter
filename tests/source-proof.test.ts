@@ -3,6 +3,59 @@ import {
   extractTestCallNames,
   stripCommentsAndStringLiterals
 } from '../src/source-proof.ts';
+import { analyzeSource, SourceLines } from '../src/source-analysis.ts';
+import { RepositoryFileIndex, withRepositoryFiles } from '../src/repository-file-index.ts';
+import { collectSourceTimestampFields } from '../src/xcut-time-source-fields.ts';
+
+test('extracts AST calls through modifiers and interpolations without counting examples or dynamic names', () => {
+  const source = [
+    'const text = `test("fake") ${test("interpolated", () => {})}`;',
+    'test /* comment */ .only("escaped\\u0020case", () => {});',
+    'it.each([1, 2])("parameter case", () => {});',
+    'test.each("dataset")("another case", () => {});',
+    'object.test("unrelated", () => {});',
+    'test(`dynamic ${name}`, () => {});'
+  ].join('\n');
+  expect(extractTestCallNames(source)).toEqual(['interpolated', 'escaped case', 'parameter case', 'another case']);
+});
+
+test('does not accept parser recovery as executable proof', () => {
+  const source = 'function broken( {; test("fake", () => {});';
+  expect(extractTestCallNames(source)).toEqual([]);
+  expect(stripCommentsAndStringLiterals(source).trim()).toBe('');
+});
+
+test('uses JSX nodes and UTF-16 locations while retaining executable expressions', () => {
+  const source = 'const emoji = "😀";\r\nconst element = <div>fakeProof {realProof()}</div>;';
+  const masked = stripCommentsAndStringLiterals(source, 'proof.tsx');
+  expect(masked.length).toBe(source.length);
+  expect(masked).not.toContain('fakeProof');
+  expect(masked.indexOf('realProof')).toBe(source.indexOf('realProof'));
+  expect(new SourceLines(source).lineAt(source.indexOf('realProof'))).toBe(2);
+  expect(new SourceLines('a\rb\nc\u2028d\u2029e').lineAt(8)).toBe(5);
+});
+
+test('shares parsed trees inside one context and isolates subsequent inputs and contexts', () => {
+  const files = new RepositoryFileIndex('.');
+  const source = 'const value = 1;';
+  const first = withRepositoryFiles(files, () => {
+    const first = analyzeSource(source, 'input.ts');
+    expect(analyzeSource(source, 'input.ts')).toBe(first);
+    expect(analyzeSource(source, 'input.tsx')).not.toBe(first);
+    expect(analyzeSource('const value = 2;', 'input.ts')).not.toBe(first);
+    return first;
+  });
+  expect(withRepositoryFiles(new RepositoryFileIndex('.'), () => analyzeSource(source, 'input.ts'))).not.toBe(first);
+});
+
+test('indexes timestamp locations and local formatting calls once across multiline expressions', () => {
+  const source = 'const emoji = "😀";\r\nconst payload = {\r\n  createdAt:\r\n    new Date()\r\n      .toLocaleString(),\r\n  updatedAt: "2026-10-17T00:00:00Z",\r\n  title: new Date().toLocaleString()\r\n};';
+  const fields = collectSourceTimestampFields(source, 'fields.ts');
+  expect(fields.map(({ name, line, localFormatting }) => ({ name, line, localFormatting }))).toEqual([
+    { name: 'createdAt', line: 4, localFormatting: true },
+    { name: 'updatedAt', line: 6, localFormatting: false }
+  ]);
+});
 
 test('does not count test call syntax inside regular expressions as executable proof', () => {
   const source = [

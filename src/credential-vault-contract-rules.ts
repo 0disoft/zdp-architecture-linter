@@ -858,7 +858,7 @@ function validateSourceCodeIncludes(input: {
   readonly source: string;
   readonly requiredFragments: readonly string[];
 }): readonly Diagnostic[] {
-  const codeOnlySource = stripCommentsAndStringLiterals(input.source);
+  const codeOnlySource = stripCommentsAndStringLiterals(input.source, input.file);
   const diagnostics: Diagnostic[] = [];
 
   for (const fragment of input.requiredFragments) {

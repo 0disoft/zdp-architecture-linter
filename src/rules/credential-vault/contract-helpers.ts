@@ -79,7 +79,7 @@ export function validateSourceTestNames(input: {
   readonly source: string;
   readonly requiredNames: readonly string[];
 }): readonly Diagnostic[] {
-  const testNames = extractTestCallNames(input.source);
+  const testNames = extractTestCallNames(input.source, input.file);
   const diagnostics: Diagnostic[] = [];
 
   for (const name of input.requiredNames) {

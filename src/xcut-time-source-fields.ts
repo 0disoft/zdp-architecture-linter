@@ -1,4 +1,5 @@
-import { parseSync, Visitor, type Expression, type Node } from 'oxc-parser';
+import { Visitor, type Expression, type Node } from 'oxc-parser';
+import { analyzeSource, staticName, staticKey, unwrapExpression as unwrap, upperBound } from './source-analysis.ts';
 
 export interface SourceTimestampField {
   readonly name: string;
@@ -13,25 +14,6 @@ const TIMESTAMP_FIELD = /^(?:timestamp|created_?at|updated_?at|logged_?at|occurr
 
 export class SourceTimestampParseError extends Error {
   constructor() { super('Timestamp source must be valid JavaScript or TypeScript.'); }
-}
-
-function staticName(node: Node): string | undefined {
-  if (node.type === 'Identifier') return node.name;
-  if (node.type === 'Literal' && typeof node.value === 'string') return node.value;
-  if (node.type === 'TemplateLiteral' && node.expressions.length === 0)
-    return node.quasis[0]?.value.cooked ?? undefined;
-  return undefined;
-}
-
-function staticKey(node: Node): boolean {
-  return node.type === 'Literal' || (node.type === 'TemplateLiteral' && node.expressions.length === 0);
-}
-
-function unwrap(expression: Expression): Expression {
-  while (expression.type === 'ParenthesizedExpression' || expression.type === 'TSAsExpression' ||
-    expression.type === 'TSSatisfiesExpression' || expression.type === 'TSNonNullExpression' ||
-    expression.type === 'TSTypeAssertion' || expression.type === 'ChainExpression') expression = expression.expression;
-  return expression;
 }
 
 function isStringExpression(expression: Expression): boolean {
@@ -54,9 +36,10 @@ function stringIdentityReceiver(expression: Expression): Expression | undefined 
 
 /** Inspect assigned expressions without treating sibling display strings as timestamps. */
 export function collectSourceTimestampFields(source: string, file: string): readonly SourceTimestampField[] {
-  const tree = parseSync(file, source);
+  const { tree, lines } = analyzeSource(source, file);
   if (tree.errors.length > 0) throw new SourceTimestampParseError();
-  const result: SourceTimestampField[] = [];
+  const result: (SourceTimestampField & { start: number; end: number })[] = [];
+  const localFormattingOffsets: number[] = [];
   const recorded = new Set<string>();
   function record(key: Node, initializer: Expression | null | undefined): void {
     const name = staticName(key);
@@ -72,23 +55,19 @@ export function collectSourceTimestampFields(source: string, file: string): read
     const value = expression.type === 'Literal' ? expression.value
       : expression.type === 'TemplateLiteral' && template ? expression.quasis[0]?.value.cooked
         : signedNumber ? Number(source.slice(expression.start, expression.end).replace(/\s/g, '')) : undefined;
-    let localFormatting = false;
-    new Visitor({
-      CallExpression(node) {
-        const callee = node.callee;
-        if (callee.type !== 'MemberExpression') return;
-        const method = !callee.computed || staticKey(callee.property) ? staticName(callee.property) : undefined;
-        if (method === 'toString' && stringIdentityReceiver(node)) return;
-        if (typeof method === 'string' && ['toLocaleString', 'toLocaleDateString', 'toLocaleTimeString', 'toString'].includes(method))
-          localFormatting = true;
-      }
-    }).visit({ ...tree.program, body: [{ type: 'ExpressionStatement', expression,
-      start: expression.start, end: expression.end }] });
-    result.push({ name, value, localFormatting, literal: expression.type === 'Literal' || template || signedNumber,
-      expression: source.slice(expression.start, expression.end),
-      line: source.slice(0, expression.start).split('\n').length });
+    result.push({ name, value, localFormatting: false, literal: expression.type === 'Literal' || template || signedNumber,
+      expression: source.slice(expression.start, expression.end), line: lines.lineAt(expression.start),
+      start: expression.start, end: expression.end });
   }
   new Visitor({
+    CallExpression(node) {
+      const callee = node.callee;
+      if (callee.type !== 'MemberExpression') return;
+      const method = !callee.computed || staticKey(callee.property) ? staticName(callee.property) : undefined;
+      if (method === 'toString' && stringIdentityReceiver(node)) return;
+      if (typeof method === 'string' && ['toLocaleString', 'toLocaleDateString', 'toLocaleTimeString', 'toString'].includes(method))
+        localFormattingOffsets.push(node.start);
+    },
     VariableDeclarator(node) { record(node.id, node.init); },
     Property(node) {
       if (node.kind === 'init' && !node.method && (!node.computed || staticKey(node.key)))
@@ -102,5 +81,9 @@ export function collectSourceTimestampFields(source: string, file: string): read
       else if (node.left.type === 'MemberExpression' && (!node.left.computed || staticKey(node.left.property))) record(node.left.property, node.right);
     }
   }).visit(tree.program);
-  return result;
+  localFormattingOffsets.sort((a, b) => a - b);
+  return result.map(({ start, end, ...field }) => {
+    const index = upperBound(localFormattingOffsets, start - 1);
+    return { ...field, localFormatting: index < localFormattingOffsets.length && localFormattingOffsets[index]! < end };
+  });
 }
