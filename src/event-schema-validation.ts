@@ -1,8 +1,7 @@
 import { isAbsolute, join } from 'node:path';
-import Ajv2020 from 'ajv/dist/2020.js';
-import type { AnySchema, ErrorObject, ValidateFunction } from 'ajv';
+import type { ErrorObject } from 'ajv';
 import type { Diagnostic } from './diagnostics.ts';
-import { compileJsonSchemaFile } from './json-schema-validator-cache.ts';
+import { compileJsonSchemaFile, compileJsonSchemaSources } from './json-schema-validator-cache.ts';
 import { readRootBoundText } from './root-bound-input.ts';
 const EVENT_SCHEMA_FILE = 'schemas/event.schema.json';
 const EVENT_CATALOG_FILE = 'catalogs/events.yaml';
@@ -53,18 +52,19 @@ async function validateSchemaRefFile(root: string, schemaRef: string, eventPath:
   catch { return createSchemaRefDiagnostic(EVENT_SCHEMA_REF_RULE_ID, `${eventPath}.schema_ref`, `Event schema_ref target \`${schemaRef}\` must be valid JSON.`); }
   const expectedSchemaId = `${EVENT_SCHEMA_ID_PREFIX}${schemaRef}`;
   if ((isRecord(schema) ? schema.$id : undefined) !== expectedSchemaId) return createSchemaRefDiagnostic(EVENT_SCHEMA_TARGET_RULE_ID, `${eventPath}.schema_ref`, `Event schema_ref target \`${schemaRef}\` must declare \`$id: ${expectedSchemaId}\`.`);
-  try { await compileJsonSchema(root, schema); }
+  try {
+    const referencedSources = await loadLocalEventSchemaReferences({
+      architectureRoot: root, schema, visitedSchemaIds: new Set([expectedSchemaId])
+    });
+    await compileJsonSchemaSources({ absolutePath: join(root, schemaRef), source, referencedSources });
+  }
   catch (error) { return createSchemaRefDiagnostic(EVENT_SCHEMA_TARGET_RULE_ID, `${eventPath}.schema_ref`, `Event schema_ref target \`${schemaRef}\` must compile as JSON Schema: ${error instanceof Error ? error.message : 'unknown compile error'}`); }
   return null;
 }
-async function compileJsonSchema(architectureRoot: string, schema: unknown): Promise<ValidateFunction> {
-  const ajv = new Ajv2020({ allErrors: true, strict: false, validateFormats: false });
-  await addLocalEventSchemaReferences({ ajv, architectureRoot, schema, visitedSchemaIds: new Set<string>() });
-  return ajv.compile(schema as AnySchema);
-}
-async function addLocalEventSchemaReferences(input: { readonly ajv: Ajv2020; readonly architectureRoot: string; readonly schema: unknown; readonly visitedSchemaIds: Set<string>; }): Promise<void> {
+async function loadLocalEventSchemaReferences(input: { readonly architectureRoot: string; readonly schema: unknown; readonly visitedSchemaIds: Set<string>; }): Promise<readonly string[]> {
   const baseSchemaId = isRecord(input.schema) && typeof input.schema.$id === 'string' ? input.schema.$id : null;
-  if (baseSchemaId === null) return;
+  if (baseSchemaId === null) return [];
+  const sources: string[] = [];
   for (const schemaReference of collectSchemaReferences(input.schema)) {
     if (schemaReference.startsWith('#')) continue;
     const resolvedReference = new URL(schemaReference, baseSchemaId);
@@ -74,11 +74,12 @@ async function addLocalEventSchemaReferences(input: { readonly ajv: Ajv2020; rea
     if (input.visitedSchemaIds.has(referencedSchemaId)) continue;
     input.visitedSchemaIds.add(referencedSchemaId);
     const path = decodeURIComponent(resolvedReference.pathname.slice(1));
-    const referencedSchema = JSON.parse(await readRootBoundText(input.architectureRoot, path)) as unknown;
+    const source = await readRootBoundText(input.architectureRoot, path);
+    const referencedSchema = JSON.parse(source) as unknown;
     if (!isRecord(referencedSchema) || referencedSchema.$id !== referencedSchemaId) throw new Error(`local event schema reference ${referencedSchemaId} must declare a matching $id`);
-    await addLocalEventSchemaReferences({ ...input, schema: referencedSchema });
-    input.ajv.addSchema(referencedSchema as AnySchema);
+    sources.push(source, ...await loadLocalEventSchemaReferences({ ...input, schema: referencedSchema }));
   }
+  return sources;
 }
 function collectSchemaReferences(value: unknown): readonly string[] {
   if (Array.isArray(value)) return value.flatMap(collectSchemaReferences);

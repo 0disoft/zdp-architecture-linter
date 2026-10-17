@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, test } from 'bun:test';
@@ -6,6 +6,7 @@ import {
   validateEventCatalogSchema,
   validateEventSchemaReferences
 } from '../src/event-schema-validation.ts';
+import { getJsonSchemaValidatorCacheStats } from '../src/json-schema-validator-cache.ts';
 
 const schemaSource = JSON.stringify({
   $schema: 'https://json-schema.org/draft/2020-12/schema',
@@ -189,6 +190,103 @@ describe('event schema references', () => {
       });
 
       expect(diagnostics).toEqual([]);
+    });
+  });
+
+  test('uses the common cache for duplicate event targets and rejects unsupported payload formats', async () => {
+    await withEventSchemaRoot(async architectureRoot => {
+      const schemaRef = 'schemas/events/formatted.v1.json';
+      const schema = { ...createEventPayloadSchema(schemaRef), properties: { occurred_at: { type: 'string', format: 'date-time' } } };
+      await writeArchitectureFile(architectureRoot, schemaRef, JSON.stringify(schema));
+      const input = { architectureRoot, value: { events: [
+        { id: 'test.first', schema_ref: schemaRef }, { id: 'test.second', schema_ref: schemaRef }
+      ] } };
+      const before = getJsonSchemaValidatorCacheStats();
+      expect(await validateEventSchemaReferences(input)).toEqual([]);
+      const after = getJsonSchemaValidatorCacheStats();
+      expect(after.misses - before.misses).toBe(1);
+      expect(after.hits - before.hits).toBe(1);
+      schema.properties.occurred_at.format = 'unsupported-event-format';
+      await writeArchitectureFile(architectureRoot, schemaRef, JSON.stringify(schema));
+      const diagnostics = await validateEventSchemaReferences(input);
+      expect(diagnostics).toHaveLength(2);
+      expect(diagnostics.every(d => d.ruleId === 'ZDP-EVENT-003' && d.message.includes('Unsupported JSON Schema format'))).toBe(true);
+    });
+  });
+
+  test('rechecks every transitive dependency before reusing a compiled event schema', async () => {
+    await withEventSchemaRoot(async architectureRoot => {
+      const schemaRef = 'schemas/events/main.v1.json';
+      const sharedRef = 'schemas/events/shared.v1.json';
+      const leafRef = 'schemas/events/leaf.v1.json';
+      await writeArchitectureFile(architectureRoot, schemaRef, JSON.stringify({ ...createEventPayloadSchema(schemaRef), $ref: 'shared.v1.json' }));
+      await writeArchitectureFile(architectureRoot, sharedRef, JSON.stringify({ ...createEventPayloadSchema(sharedRef), $ref: 'leaf.v1.json' }));
+      const leaf = JSON.stringify({ ...createEventPayloadSchema(leafRef), properties: { timestamp: { type: 'string', format: 'date-time' } } });
+      await writeArchitectureFile(architectureRoot, leafRef, leaf);
+      const input = { architectureRoot, value: { events: [{ id: 'test.main', schema_ref: schemaRef }] } };
+      expect(await validateEventSchemaReferences(input)).toEqual([]);
+      await writeArchitectureFile(architectureRoot, leafRef, leaf.replace('date-time', 'unsupported-event-format'));
+      expect((await validateEventSchemaReferences(input))[0]?.message).toContain('Unsupported JSON Schema format');
+      await writeArchitectureFile(architectureRoot, leafRef, leaf.replace('leaf.v1.json', 'wrong.v1.json'));
+      expect((await validateEventSchemaReferences(input))[0]?.message).toContain('matching $id');
+      await writeArchitectureFile(architectureRoot, leafRef, '[invalid');
+      expect((await validateEventSchemaReferences(input))[0]?.ruleId).toBe('ZDP-EVENT-003');
+      await rm(join(architectureRoot, leafRef));
+      expect((await validateEventSchemaReferences(input))[0]?.ruleId).toBe('ZDP-EVENT-003');
+      await writeArchitectureFile(architectureRoot, leafRef, leaf);
+      expect(await validateEventSchemaReferences(input)).toEqual([]);
+    });
+  });
+
+  test('compiles mutually recursive local schemas without registering the root twice', async () => {
+    await withEventSchemaRoot(async architectureRoot => {
+      const schemaRef = 'schemas/events/recursive.v1.json';
+      const sharedRef = 'schemas/events/shared.v1.json';
+      await writeArchitectureFile(architectureRoot, schemaRef, JSON.stringify({
+        ...createEventPayloadSchema(schemaRef), properties: {
+          child: { $ref: 'recursive.v1.json' }, shared: { $ref: 'shared.v1.json' }
+        }
+      }));
+      await writeArchitectureFile(architectureRoot, sharedRef, JSON.stringify({
+        ...createEventPayloadSchema(sharedRef), properties: { parent: { $ref: 'recursive.v1.json' } }
+      }));
+      expect(await validateEventSchemaReferences({ architectureRoot, value: { events: [{ schema_ref: schemaRef }] } })).toEqual([]);
+    });
+  });
+
+  test('rejects a dependency moved outside the selected root after warming the cache', async () => {
+    await withEventSchemaRoot(async architectureRoot => {
+      const schemaRef = 'schemas/events/main.v1.json';
+      const sharedRef = 'schemas/events/shared/context.v1.json';
+      const shared = JSON.stringify(createEventPayloadSchema(sharedRef));
+      await writeArchitectureFile(architectureRoot, schemaRef, JSON.stringify({ ...createEventPayloadSchema(schemaRef), $ref: 'shared/context.v1.json' }));
+      await writeArchitectureFile(architectureRoot, sharedRef, shared);
+      const input = { architectureRoot, value: { events: [{ schema_ref: schemaRef }] } };
+      expect(await validateEventSchemaReferences(input)).toEqual([]);
+      const outside = await mkdtemp(join(tmpdir(), 'zdp-event-outside-'));
+      const directory = join(architectureRoot, 'schemas/events/shared');
+      try {
+        await writeFile(join(outside, 'context.v1.json'), shared);
+        await rm(directory, { recursive: true });
+        await symlink(outside, directory, process.platform === 'win32' ? 'junction' : 'dir');
+        const diagnostics = await validateEventSchemaReferences(input);
+        expect(diagnostics[0]?.ruleId).toBe('ZDP-EVENT-003');
+        expect(diagnostics[0]?.message).toContain('outside the selected root');
+      } finally {
+        await rm(directory, { recursive: true, force: true });
+        await rm(outside, { recursive: true, force: true });
+      }
+    });
+  });
+
+  test('fails unresolved remote references without loading them over the network', async () => {
+    await withEventSchemaRoot(async architectureRoot => {
+      const schemaRef = 'schemas/events/remote.v1.json';
+      await writeArchitectureFile(architectureRoot, schemaRef, JSON.stringify({
+        ...createEventPayloadSchema(schemaRef), $ref: 'https://outside.invalid/schema.json'
+      }));
+      const diagnostics = await validateEventSchemaReferences({ architectureRoot, value: { events: [{ schema_ref: schemaRef }] } });
+      expect(diagnostics[0]?.ruleId).toBe('ZDP-EVENT-003');
     });
   });
 
