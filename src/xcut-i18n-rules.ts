@@ -1,3 +1,5 @@
+import { analyzeContract, ContractParseError, isStructuredContract, type ContractAnalysis } from './contract-analysis.ts';
+import { isJavaScriptSource } from './source-analysis.ts';
 import { readPath as readValueAtPath } from './contract-value-helpers.ts';
 import { readRepositoryText, repositoryFiles, collectRepositoryFiles, hasFileExtension } from './repository-file-index.ts';
 import type { Diagnostic } from './diagnostics.ts';
@@ -29,7 +31,13 @@ const REVIEWED_FILE_EXTENSIONS = [
   '.json',
   '.md',
   '.ts',
-  '.tsx'
+  '.tsx',
+  '.mts',
+  '.cts',
+  '.js',
+  '.jsx',
+  '.mjs',
+  '.cjs'
 ] as const;
 
 const MESSAGE_KEY_CONTRACT_PATTERN =
@@ -38,12 +46,8 @@ const ACTIVE_LOCALE_DECLARATION_PATTERN =
   /\b(?:active[_ -]?locales?|locales\.active|active locale)\b/i;
 const ZERO_FALLBACK_PROOF_PATTERN =
   /\b(?:production[_ -]?fallback[_ -]?messages?\s*:\s*0|production fallback (?:message )?0|fallback messages are not allowed|zero production fallback|zero[_ -]?fallback[_ -]?(?:required|proof)|production fallback count 0)\b/i;
-const FORBIDDEN_CONTEXT_PATTERN =
-  /\b(?:forbidden|not allowed|must not|prohibit(?:ed)?|reject(?:ed)?|ban(?:ned)?|금지|허용하지|허용 안|차단)\b/i;
-const MESSAGE_KEY_CONTEXT_PATTERN =
-  /\b(?:message[_ -]?key|messageKey|msg[_ -]?key|translation[_ -]?key|i18n[_ -]?key)\b/i;
-const LITERAL_UI_CONTRACT_FIELD_PATTERN =
-  /\b(?:button_label|buttonLabel|cta_label|ctaLabel|cta_text|ctaText|tab_label|tabLabel|empty_state|emptyState|loading_text|loadingText|error_text|errorText|placeholder|aria_label|ariaLabel|title|heading|label)\s*:\s*["'`][^"'`]{2,}["'`]/;
+const MESSAGE_KEY_FIELD = /^(?:message_?key|msg_?key|translation_?key|i18n_?key)$/i;
+const LITERAL_UI_FIELD = /^(?:button_?label|cta_?label|cta_?text|tab_?label|empty_?state|loading_?text|error_?text|placeholder|aria_?label|title|heading|label)$/i;
 
 export async function validateRepositoryI18nContract(input: {
   readonly repositoryRoot: string;
@@ -56,110 +60,55 @@ export async function validateRepositoryI18nContract(input: {
       source: await readRepositoryText(input.repositoryRoot, file)
     }))
   );
-  const combinedSource = sources.map(({ source }) => source).join('\n');
   const diagnostics: Diagnostic[] = [];
-
-  if (isUserFacingRepositoryContract(input.repositoryServiceContract)) {
-    diagnostics.push(
-      ...validateUserFacingMessageKeyContract({
-        files,
-        combinedSource
-      })
-    );
-  }
-
+  const analyses: ContractAnalysis[] = [];
+  const narratives: string[] = [];
   for (const { file, source } of sources) {
-    diagnostics.push(...validateLiteralUiContractFields(file, source));
+    if (!isStructuredContract(file) && !isJavaScriptSource(file)) { narratives.push(source); continue; }
+    try {
+      const analysis = analyzeContract(source, file);
+      analyses.push(analysis);
+      diagnostics.push(...validateLiteralUiContractFields(file, analysis));
+    } catch (error) {
+      if (!(error instanceof ContractParseError)) throw error;
+      diagnostics.push(createI18nDiagnostic({ ruleId: MESSAGE_KEY_RULE_ID, file, path: 'document', message: error.message }));
+    }
   }
-
-  diagnostics.push(
-    ...validateActiveLocaleFallbackContract({
-      files,
-      combinedSource
-    })
-  );
-
+  const narrative = narratives.join('\n');
+  const fields = analyses.flatMap(analysis => analysis.fields);
+  const meaningful = (value: unknown) => value !== false && value !== null && value !== undefined && value !== '';
+  const hasMessageKeys = MESSAGE_KEY_CONTRACT_PATTERN.test(narrative) || analyses.some(analysis =>
+    analysis.fields.some(field => /^(?:message_?keys?|message_keys_required|i18n_contract|localization_catalog)$/i.test(field.key) &&
+      (field.value.kind !== 'scalar' || meaningful(field.value.value))) ||
+    /\b(?:platform-localization|zdp-platform-localization|@zdp\/i18n-contract|check:localization)\b/.test(analysis.evidence));
+  const diagnosticFile = files.includes('service.yaml') ? 'service.yaml' : 'service.yml';
+  if (isUserFacingRepositoryContract(input.repositoryServiceContract) && !hasMessageKeys) {
+    diagnostics.push(createI18nDiagnostic({ ruleId: MESSAGE_KEY_RULE_ID, file: diagnosticFile, path: 'i18n.message_keys_required',
+      message: 'User-facing repositories must declare a message key or localization contract before hardcoded UI copy can ship.' }));
+  }
+  const hasActiveLocales = ACTIVE_LOCALE_DECLARATION_PATTERN.test(narrative) ||
+    fields.some(field => /^(?:active_?locales?|locales\.active)$/i.test(field.key) &&
+      (field.value.kind !== 'scalar' || meaningful(field.value.value)));
+  const hasZeroFallback = ZERO_FALLBACK_PROOF_PATTERN.test(narrative) || fields.some(field =>
+    (/^production_?fallback_?messages?$/i.test(field.key) && field.value.value === 0) ||
+    (/^zero_?fallback_?(?:required|proof)$/i.test(field.key) && field.value.value === true));
+  if (hasActiveLocales && !hasZeroFallback) diagnostics.push(createI18nDiagnostic({ ruleId: ACTIVE_LOCALE_RULE_ID,
+    file: diagnosticFile, path: 'i18n.production_fallback_messages',
+    message: 'Active locale declarations must prove production fallback message count is 0 or declare an equivalent zero-fallback proof.' }));
   return diagnostics;
 }
 
-function validateUserFacingMessageKeyContract(input: {
-  readonly files: readonly string[];
-  readonly combinedSource: string;
-}): readonly Diagnostic[] {
-  if (MESSAGE_KEY_CONTRACT_PATTERN.test(input.combinedSource)) {
-    return [];
-  }
-
-  return [
-    createI18nDiagnostic({
-      ruleId: MESSAGE_KEY_RULE_ID,
-      file: input.files.includes('service.yaml') ? 'service.yaml' : 'service.yml',
-      path: 'i18n.message_keys_required',
-      message:
-        'User-facing repositories must declare a message key or localization contract before hardcoded UI copy can ship.'
-    })
-  ];
-}
-
-function validateLiteralUiContractFields(
-  file: string,
-  source: string
-): readonly Diagnostic[] {
-  const diagnostics: Diagnostic[] = [];
-  const lines = source.split(/\r?\n/);
-
-  lines.forEach((line, index) => {
-    if (
-      line.trim().length === 0 ||
-      FORBIDDEN_CONTEXT_PATTERN.test(line) ||
-      !LITERAL_UI_CONTRACT_FIELD_PATTERN.test(line)
-    ) {
-      return;
-    }
-
-    const nearbySource = lines
-      .slice(Math.max(0, index - 2), Math.min(lines.length, index + 3))
-      .join('\n');
-
-    if (MESSAGE_KEY_CONTEXT_PATTERN.test(nearbySource)) {
-      return;
-    }
-
-    diagnostics.push(
-      createI18nDiagnostic({
-        ruleId: MESSAGE_KEY_RULE_ID,
-        file,
-        path: `line.${index + 1}`,
-        message:
-          'User-facing UI copy in contracts must reference a message key instead of a literal label, title, placeholder, or state message.'
-      })
-    );
+function validateLiteralUiContractFields(file: string, analysis: ContractAnalysis): readonly Diagnostic[] {
+  return analysis.objects.flatMap(object => {
+    const hasKey = object.fields.some(field => MESSAGE_KEY_FIELD.test(field.key) &&
+      typeof field.value.value === 'string' && field.value.value.trim().length > 0);
+    if (hasKey) return [];
+    return object.fields.filter(field => LITERAL_UI_FIELD.test(field.key) &&
+      typeof field.value.value === 'string' && field.value.value.trim().length >= 2).map(field => createI18nDiagnostic({
+        ruleId: MESSAGE_KEY_RULE_ID, file, path: `line.${field.line}`,
+        message: 'User-facing UI copy in contracts must reference a message key instead of a literal label, title, placeholder, or state message.'
+      }));
   });
-
-  return diagnostics;
-}
-
-function validateActiveLocaleFallbackContract(input: {
-  readonly files: readonly string[];
-  readonly combinedSource: string;
-}): readonly Diagnostic[] {
-  if (!ACTIVE_LOCALE_DECLARATION_PATTERN.test(input.combinedSource)) {
-    return [];
-  }
-
-  if (ZERO_FALLBACK_PROOF_PATTERN.test(input.combinedSource)) {
-    return [];
-  }
-
-  return [
-    createI18nDiagnostic({
-      ruleId: ACTIVE_LOCALE_RULE_ID,
-      file: input.files.includes('service.yaml') ? 'service.yaml' : 'service.yml',
-      path: 'i18n.production_fallback_messages',
-      message:
-        'Active locale declarations must prove production fallback message count is 0 or declare an equivalent zero-fallback proof.'
-    })
-  ];
 }
 
 async function collectI18nContractFiles(

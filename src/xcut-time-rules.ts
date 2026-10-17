@@ -1,5 +1,5 @@
 import { readRepositoryText, repositoryFiles, collectRepositoryFiles, hasFileExtension } from './repository-file-index.ts';
-import { parse } from 'yaml';
+import { analyzeStructuredDocument } from './structured-document.ts';
 import type { Diagnostic } from './diagnostics.ts';
 import { collectTimestampFieldValues } from './xcut-time-timestamp-fields.ts';
 import { collectSourceTimestampFields, SourceTimestampParseError } from './xcut-time-source-fields.ts';
@@ -89,7 +89,7 @@ function validateTimeContractSource(
   }
   return [
     ...(/\.(?:ya?ml|json)$/i.test(file)
-      ? collectTimestampFieldValues(source).flatMap(({ value, line, literal }) => {
+      ? collectTimestampFieldValues(source, file).flatMap(({ value, line, literal }) => {
         const diagnostics = typeof value === 'string'
           ? [...validateTimestampLines(file, `timestamp: ${value}`, false)] : [];
         if (diagnostics.length === 0 && literal && value !== null && !isValidUtcTimestamp(value)) {
@@ -229,7 +229,9 @@ function validateRecurringScheduleContract(
     return [];
   }
   try {
-    if (!hasScheduleWithoutTimezone(parse(source))) return [];
+    const { document } = analyzeStructuredDocument(source, file);
+    if (document.errors.length) throw new Error('Invalid time contract input.');
+    if (!hasScheduleWithoutTimezone(document.toJS())) return [];
   } catch {
     return [createTimeDiagnostic({ file, path: 'document',
       message: 'Time contract input must be valid YAML/JSON without cyclic aliases or nesting deeper than 128 levels.' })];

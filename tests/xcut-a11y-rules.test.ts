@@ -4,6 +4,46 @@ import { dirname, join } from 'node:path';
 import { describe, expect, test } from 'bun:test';
 import { validateRepositoryA11yContract } from '../src/xcut-a11y-rules.ts';
 
+test('does not inspect comments, literal tag examples or contract prose as native UI', async () => {
+  await withRepositoryRoot({
+    'src/components/examples.ts': '/* fetch results <input /> */\nconst example = `<input /><button><svg /></button>`;',
+    'contracts/notes.yaml': 'notes: |\n  <input name="example" />\n',
+    'product-spec.md': 'Example: `<input name="example" />`'
+  }, async repositoryRoot => {
+    expect(await validateRepositoryA11yContract({ repositoryRoot, repositoryServiceContract: { domain: { user_facing: true } } })).toEqual([]);
+  });
+});
+
+test('checks JSX nesting, multiline expressions, dynamic label IDs and partial keyboard semantics', async () => {
+  await withRepositoryRoot({ 'src/components/Form.tsx': [
+    'export const UI = () => <section>',
+    '  <label htmlFor={emailId}>Email</label>',
+    '  <input id={emailId} />',
+    '  <label><span><input name="terms" /></span>Accept</label>',
+    '  <input aria-label="" />',
+    '  <button onClick={() => value > 0}><svg /></button>',
+    '  <button><svg />{label}</button>',
+    '  <div onClick={() => value > 0} role="button">Open</div>',
+    '  <div onClick={() => {}} role="button" tabIndex={0} onKeyDown={() => {}}>Safe</div>',
+    '</section>;'
+  ].join('\n') }, async repositoryRoot => {
+    const diagnostics = await validateRepositoryA11yContract({ repositoryRoot, repositoryServiceContract: { domain: { user_facing: true } } });
+    expect(diagnostics.map(diagnostic => diagnostic.path)).toEqual(['a11y.input_label', 'a11y.icon_button_name', 'a11y.clickable_semantics']);
+  });
+});
+
+test('accepts accessible JSX with quoted greater-than signs and dynamic attributes', async () => {
+  await withRepositoryRoot({ 'src/components/Fields.tsx': [
+    'export const UI = () => <section>',
+    '  <input aria-label="value > limit" />',
+    '  <button aria-label={actionName}><svg /></button>',
+    '  <div onClick={() => value > 0} role="button" tabIndex={0} onKeyDown={() => {}}>Open</div>',
+    '</section>;'
+  ].join('\n') }, async repositoryRoot => {
+    expect(await validateRepositoryA11yContract({ repositoryRoot, repositoryServiceContract: { domain: { user_facing: true } } })).toEqual([]);
+  });
+});
+
 describe('cross-cutting accessibility rules', () => {
   test('skips static user-facing surfaces without stateful UI evidence', async () => {
     await withRepositoryRoot(

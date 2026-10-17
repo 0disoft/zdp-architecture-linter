@@ -1,13 +1,13 @@
-import { isAlias, isMap, isScalar, isSeq, LineCounter, parseDocument } from 'yaml';
+import { isAlias, isMap, isScalar, isSeq } from 'yaml';
+import { analyzeStructuredDocument } from './structured-document.ts';
 
 const TIMESTAMP_FIELD = /^(?:timestamp|created_at|updated_at|logged_at|occurred_at|available_at|expires_at|scheduled_at|next_run_at(?:_utc)?|event_time|log_time)$/;
 const VALUE_FIELDS = new Set(['example', 'examples', 'default', 'const', 'enum', 'type', 'value']);
 const TYPE_DESCRIPTORS = new Set(['string', 'datetime', 'timestamptz']);
 
 /** Keep field values separate from sibling prose and retain locations for folded scalars and aliases. */
-export function collectTimestampFieldValues(source: string): readonly { value: unknown; line: number; literal: boolean }[] {
-  const lines = new LineCounter();
-  const document = parseDocument(source, { lineCounter: lines });
+export function collectTimestampFieldValues(source: string, file = 'contract.yaml'): readonly { value: unknown; line: number; literal: boolean }[] {
+  const { document, lines } = analyzeStructuredDocument(source, file);
   if (document.errors.length) return [];
   const result: { value: unknown; line: number; literal: boolean }[] = [];
   const ancestors = new WeakSet<object>();
@@ -21,7 +21,7 @@ export function collectTimestampFieldValues(source: string): readonly { value: u
       } else if (isScalar(node)) {
         if (timestamp) {
           result.push({ value: typeof node.value === 'string' ? node.value.replace(/\s*\r?\n\s*/g, ' ') : node.value,
-            line: lines.linePos(location ?? node.range?.[0] ?? 0).line,
+            line: lines.lineAt(location ?? node.range?.[0] ?? 0),
             literal: literal && !(schemaFields && typeof node.value === 'string' && TYPE_DESCRIPTORS.has(node.value)) });
         }
       } else if (isSeq(node)) {

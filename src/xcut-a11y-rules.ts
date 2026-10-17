@@ -1,3 +1,7 @@
+import { analyzeContract, ContractParseError, isStructuredContract } from './contract-analysis.ts';
+import { isJavaScriptSource } from './source-analysis.ts';
+import { stripCommentsAndStringLiterals } from './source-proof.ts';
+import { collectJsxA11yIssues } from './jsx-a11y.ts';
 import { readPath as readValueAtPath } from './contract-value-helpers.ts';
 import { readRepositoryText, repositoryFiles, collectRepositoryFiles, hasFileExtension } from './repository-file-index.ts';
 import type { Diagnostic } from './diagnostics.ts';
@@ -71,37 +75,39 @@ export async function validateRepositoryA11yContract(input: {
     return [];
   }
 
-  const sources = await Promise.all(
-    files.map(async (file) => ({
-      file,
-      source: await readRepositoryText(input.repositoryRoot, file)
-    }))
-  );
-  const combinedSource = sources.map(({ source }) => source).join('\n');
+  if (!isUserFacingRepositoryContract(input.repositoryServiceContract)) return [];
   const diagnostics: Diagnostic[] = [];
-  const userFacingRepository = isUserFacingRepositoryContract(
-    input.repositoryServiceContract
-  );
-
-  if (userFacingRepository) {
-    diagnostics.push(
-      ...validateScreenStateContract({
-        sources,
-        combinedSource
-      })
-    );
+  const sources: { file: string; source: string }[] = [];
+  const jsxMessages = {
+    input_label: 'Visible native inputs must have a label, aria-label, or aria-labelledby connection.',
+    icon_button_name: 'Icon-only native buttons must provide an accessible name with aria-label, aria-labelledby, or visible text.',
+    clickable_semantics: 'Clickable non-interactive elements must declare keyboard semantics with role, tabindex, and key handling, or use a native button/link.'
+  };
+  for (const file of files) {
+    const source = await readRepositoryText(input.repositoryRoot, file);
+    try {
+      if (isJavaScriptSource(file)) {
+        for (const issue of collectJsxA11yIssues(source, file)) diagnostics.push(createA11yDiagnostic({
+          file, path: `a11y.${issue}`, message: jsxMessages[issue]
+        }));
+        sources.push({ file, source: stripCommentsAndStringLiterals(source, file) });
+      } else if (isStructuredContract(file)) {
+        sources.push({ file, source: analyzeContract(source, file).evidence });
+      } else {
+        // Keep the existing non-JSX markup adapter; documentation examples are not native elements.
+        const markup = source.replace(/<!--[\s\S]*?-->/g, '');
+        sources.push({ file, source: markup });
+        if (/\.(?:svelte|astro|html)$/i.test(file)) {
+          diagnostics.push(...validateNativeInputLabels(file, markup), ...validateIconOnlyButtons(file, markup),
+            ...validateClickableNonInteractiveElements(file, markup));
+        }
+      }
+    } catch (error) {
+      if (!(error instanceof ContractParseError)) throw error;
+      diagnostics.push(createA11yDiagnostic({ file, path: 'document', message: error.message }));
+    }
   }
-
-  if (!userFacingRepository) {
-    return diagnostics;
-  }
-
-  for (const { file, source } of sources) {
-    diagnostics.push(...validateNativeInputLabels(file, source));
-    diagnostics.push(...validateIconOnlyButtons(file, source));
-    diagnostics.push(...validateClickableNonInteractiveElements(file, source));
-  }
-
+  diagnostics.unshift(...validateScreenStateContract({ sources, combinedSource: sources.map(item => item.source).join('\n') }));
   return diagnostics;
 }
 

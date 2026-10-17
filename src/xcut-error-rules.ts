@@ -1,3 +1,5 @@
+import { analyzeContract, ContractParseError, isStructuredContract, scalarValues, type ContractAnalysis, type ContractNode } from './contract-analysis.ts';
+import { isJavaScriptSource } from './source-analysis.ts';
 import { readPath as readValueAtPath } from './contract-value-helpers.ts';
 import { readRepositoryText, repositoryFiles, collectRepositoryFiles, hasFileExtension } from './repository-file-index.ts';
 import { basename } from 'node:path';
@@ -24,24 +26,19 @@ const REVIEWED_FILE_EXTENSIONS = [
   '.json',
   '.md',
   '.ts',
-  '.tsx'
+  '.tsx',
+  '.mts',
+  '.cts',
+  '.js',
+  '.jsx',
+  '.mjs',
+  '.cjs'
 ] as const;
 
 const PUBLIC_API_EXPOSURES = new Set(['public', 'partner']);
 
 const ERROR_CONTRACT_MARKER_PATTERN =
   /\b(?:error_envelope|error_response|error response|error schema|error object|standard error|api error)\b/i;
-const ROOT_SERVICE_ERROR_CONTRACT_MARKER_PATTERN =
-  /\b(?:error_envelope|error_response|error response|error schema|error object|standard error|api error)\b/i;
-const OPENAPI_ERROR_RESPONSE_PATTERN =
-  /\b(?:responses|components|openapi|swagger)\b[\s\S]*\b(?:default|4\d\d|5\d\d)\b[\s\S]*\berror\b/i;
-const ERROR_PROPERTY_PATTERN = /(^|[{\s,])["']?error["']?\s*:/im;
-const RAW_STRING_ERROR_PATTERN = /(^|[{\s,])["']?error["']?\s*:\s*["'`]/im;
-const MESSAGE_ONLY_OBJECT_PATTERN =
-  /(^|[{\s,])["']?message["']?\s*:\s*["'`][^"'`]+["'`]\s*[,}]/im;
-const FORBIDDEN_CONTEXT_PATTERN =
-  /\b(?:forbidden|not allowed|must not|prohibit(?:ed)?|reject(?:ed)?|ban(?:ned)?|금지|허용하지|허용 안|차단)\b/i;
-
 const ERROR_WRAPPER_PATTERN =
   /\berror_envelope\b|(^|[{\s,])["']?error["']?\s*:/im;
 const ERROR_CODE_PATTERN = /\berror\.code\b|(^|[\s{,["'-])code($|[\s:,\]}"'-])/im;
@@ -79,124 +76,72 @@ function validateErrorContractSource(input: {
   readonly source: string;
   readonly repositoryDeclaresPublicApi: boolean;
 }): readonly Diagnostic[] {
-  const declaresErrorContract = declaresPublicApiErrorContract(
-    input.file,
-    input.source
-  );
-
-  if (!input.repositoryDeclaresPublicApi && !declaresErrorContract) {
-    return [];
+  if (!isStructuredContract(input.file) && !isJavaScriptSource(input.file)) {
+    // Markdown is a narrative contract, not executable object syntax.
+    if (!ERROR_CONTRACT_MARKER_PATTERN.test(input.source)) return [];
+    const fields: readonly (readonly [RegExp, string])[] = [
+      [ERROR_WRAPPER_PATTERN, '`error`'], [ERROR_CODE_PATTERN, '`code`'],
+      [ERROR_MESSAGE_PATTERN, '`message`'], [ERROR_REQUEST_ID_PATTERN, '`request_id`']
+    ];
+    const missing = fields.filter(([pattern]) => !pattern.test(input.source)).map(([, name]) => name);
+    return missing.length ? [missingEnvelopeDiagnostic(input.file, missing)] : [];
   }
-
-  if (!declaresErrorContract && !isRootServiceContract(input.file)) {
-    return [];
+  let analysis: ContractAnalysis;
+  try { analysis = analyzeContract(input.source, input.file); }
+  catch (error) {
+    if (!(error instanceof ContractParseError)) throw error;
+    return [createErrorEnvelopeDiagnostic({ file: input.file, path: 'document', message: error.message })];
   }
-
-  const diagnostics: Diagnostic[] = [
-    ...validateRawStringErrors(input.file, input.source)
-  ];
-
-  if (
-    MESSAGE_ONLY_OBJECT_PATTERN.test(input.source) &&
-    !ERROR_WRAPPER_PATTERN.test(input.source)
-  ) {
-    diagnostics.push(
-      createErrorEnvelopeDiagnostic({
-        file: input.file,
-        path: 'error_envelope.wrapper',
-        message:
-          'Public API error responses must use an `error` envelope instead of a top-level message-only object.'
-      })
-    );
-  }
-
-  const missingFields = readMissingEnvelopeFields(input.source);
-
-  if (missingFields.length > 0) {
-    diagnostics.push(
-      createErrorEnvelopeDiagnostic({
-        file: input.file,
-        path: 'error_envelope.required_fields',
-        message: `Public API error envelopes must declare an error object with ${missingFields.join(
-          ', '
-        )}.`
-      })
-    );
-  }
-
-  return diagnostics;
-}
-
-function validateRawStringErrors(
-  file: string,
-  source: string
-): readonly Diagnostic[] {
+  const envelopeFields = analysis.fields.filter(field => /^(?:error|error_envelope|error_response|ErrorEnvelope)$/.test(field.key));
+  const declaresErrorContract = !basename(input.file).toLowerCase().includes('catalog') &&
+    (isErrorContractFileName(input.file) || envelopeFields.length > 0);
+  if ((!input.repositoryDeclaresPublicApi && !declaresErrorContract) ||
+    (!declaresErrorContract && !isRootServiceContract(input.file))) return [];
   const diagnostics: Diagnostic[] = [];
-  const lines = source.split(/\r?\n/);
-
-  lines.forEach((line, index) => {
-    if (line.trim().length === 0 || FORBIDDEN_CONTEXT_PATTERN.test(line)) {
-      return;
-    }
-
-    if (RAW_STRING_ERROR_PATTERN.test(line)) {
-      diagnostics.push(
-        createErrorEnvelopeDiagnostic({
-          file,
-          path: `line.${index + 1}`,
-          message:
-            'Public API error responses must not expose raw string `error` values; use an envelope with `code`, `message`, and `request_id`.'
-        })
-      );
-    }
-  });
-
+  for (const field of envelopeFields) {
+    if (field.key === 'error' && typeof field.value.value === 'string') diagnostics.push(createErrorEnvelopeDiagnostic({
+      file: input.file, path: `line.${field.line}`,
+      message: 'Public API error responses must not expose raw string `error` values; use an envelope with `code`, `message`, and `request_id`.'
+    }));
+  }
+  if (envelopeFields.length === 0 && analysis.objects.some(object =>
+    object.fields.some(field => field.key === 'message' && typeof field.value.value === 'string'))) {
+    diagnostics.push(createErrorEnvelopeDiagnostic({ file: input.file, path: 'error_envelope.wrapper',
+      message: 'Public API error responses must use an `error` envelope instead of a top-level message-only object.' }));
+  }
+  const missing = new Set<string>();
+  if (envelopeFields.length === 0) missing.add('`error`');
+  const roots = envelopeFields.length ? envelopeFields.map(field => field.value) : analysis.roots;
+  for (const root of roots) {
+    const declared = declaredEnvelopeFields(root);
+    for (const name of ['code', 'message', 'request_id']) if (!declared.has(name)) missing.add('`' + name + '`');
+  }
+  if (missing.size) diagnostics.push(missingEnvelopeDiagnostic(input.file, [...missing]));
   return diagnostics;
 }
 
-function readMissingEnvelopeFields(source: string): readonly string[] {
-  const missingFields: string[] = [];
-
-  if (!ERROR_WRAPPER_PATTERN.test(source)) {
-    missingFields.push('`error`');
+function declaredEnvelopeFields(node: ContractNode): ReadonlySet<string> {
+  const fields = new Set<string>();
+  const visited = new Set<ContractNode>();
+  function visit(node: ContractNode): void {
+    if (visited.has(node)) return;
+    visited.add(node);
+    for (const field of node.fields) {
+      if (['code', 'message', 'request_id'].includes(field.key)) fields.add(field.key);
+      if (field.key === 'required' || field.key === 'required_fields') {
+        for (const value of scalarValues(field.value)) if (typeof value === 'string') fields.add(value);
+      }
+      visit(field.value);
+    }
+    node.items.forEach(visit);
   }
-
-  if (!ERROR_CODE_PATTERN.test(source)) {
-    missingFields.push('`code`');
-  }
-
-  if (!ERROR_MESSAGE_PATTERN.test(source)) {
-    missingFields.push('`message`');
-  }
-
-  if (!ERROR_REQUEST_ID_PATTERN.test(source)) {
-    missingFields.push('`request_id`');
-  }
-
-  return missingFields;
+  visit(node);
+  return fields;
 }
 
-function declaresPublicApiErrorContract(file: string, source: string): boolean {
-  if (isRootServiceContract(file)) {
-    return (
-      ROOT_SERVICE_ERROR_CONTRACT_MARKER_PATTERN.test(source) ||
-      ERROR_PROPERTY_PATTERN.test(source)
-    );
-  }
-
-  if (basename(file).toLowerCase().includes('catalog')) {
-    return false;
-  }
-
-  if (isErrorContractFileName(file)) {
-    return true;
-  }
-
-  return (
-    ERROR_CONTRACT_MARKER_PATTERN.test(source) ||
-    ERROR_PROPERTY_PATTERN.test(source) ||
-    OPENAPI_ERROR_RESPONSE_PATTERN.test(source)
-  );
+function missingEnvelopeDiagnostic(file: string, missingFields: readonly string[]): Diagnostic {
+  return createErrorEnvelopeDiagnostic({ file, path: 'error_envelope.required_fields',
+    message: `Public API error envelopes must declare an error object with ${missingFields.join(', ')}.` });
 }
 
 function isErrorContractFileName(file: string): boolean {

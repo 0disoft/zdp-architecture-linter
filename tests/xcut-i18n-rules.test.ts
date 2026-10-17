@@ -4,6 +4,47 @@ import { dirname, join } from 'node:path';
 import { describe, expect, test } from 'bun:test';
 import { validateRepositoryI18nContract } from '../src/xcut-i18n-rules.ts';
 
+test.each([
+  ['yaml', 'screen:\n  label: must not continue\n  title: |\n    Sign up\n    today'],
+  ['json', '{"screen":{"label":\n"must not continue","title":"Sign up"}}'],
+  ['ts', 'export const screen = { ["label"]:\n `must not continue`, title:\n "Sign up" } satisfies Screen;'],
+  ['jsx', 'export const screen = {label: "must not continue", title: "Sign up"};'],
+  ['mjs', 'export const screen = {label: "must not continue", title: "Sign up"};']
+])('finds actual UI scalar fields across lines in %s', async (extension, source) => {
+  await withRepositoryRoot({ [`contracts/ui.${extension}`]: source }, async repositoryRoot => {
+    const diagnostics = await validateRepositoryI18nContract({ repositoryRoot, repositoryServiceContract: {} });
+    expect(diagnostics.filter(diagnostic => diagnostic.path.startsWith('line.'))).toHaveLength(2);
+  });
+});
+
+test('uses object membership instead of neighboring lines to associate message keys', async () => {
+  await withRepositoryRoot({ 'contracts/ui.yaml': [
+    'first:', '  label: Localized', '  extra:', '    - one', '    - two', '    - three',
+    '  message_key: first.label', 'second:', '  label: Unlocalized'
+  ].join('\n') }, async repositoryRoot => {
+    const diagnostics = await validateRepositoryI18nContract({ repositoryRoot, repositoryServiceContract: {} });
+    expect(diagnostics.map(diagnostic => diagnostic.path)).toEqual(['line.9']);
+  });
+});
+
+test('ignores comment and scalar pseudo-fields and resolves merged localization keys', async () => {
+  await withRepositoryRoot({
+    'contracts/ui.yaml': 'defaults: &defaults\n  message_key: screen.label\nscreen:\n  <<: *defaults\n  label: Sign up\nnotes: |\n  title: "not a field"\n# label: "also not a field"\n',
+    'contracts/notes.ts': '// label: "fake"\nconst example = `label: "also fake"`;'
+  }, async repositoryRoot => {
+    expect(await validateRepositoryI18nContract({ repositoryRoot, repositoryServiceContract: {} })).toEqual([]);
+  });
+});
+
+test('comments and false proof flags cannot satisfy localization contracts', async () => {
+  await withRepositoryRoot({ 'service.yaml':
+    '# message_key: fake\n# production_fallback_messages: 0\nactive_locales: [en, ko]\nzero_fallback_proof: false\nmessage_keys_required: false\n'
+  }, async repositoryRoot => {
+    const diagnostics = await validateRepositoryI18nContract({ repositoryRoot, repositoryServiceContract: { domain: { user_facing: true } } });
+    expect(diagnostics.map(diagnostic => diagnostic.path)).toEqual(['i18n.message_keys_required', 'i18n.production_fallback_messages']);
+  });
+});
+
 describe('cross-cutting i18n rules', () => {
   test('skips non-user-facing repositories without i18n contracts', async () => {
     await withRepositoryRoot({}, async (repositoryRoot) => {

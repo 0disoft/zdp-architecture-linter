@@ -4,6 +4,53 @@ import { dirname, join } from 'node:path';
 import { describe, expect, test } from 'bun:test';
 import { validateRepositoryErrorEnvelopeContract } from '../src/xcut-error-rules.ts';
 
+test.each([
+  ['yaml', 'responses:\n  404:\n    "error": >-\n      must not leak'],
+  ['json', '{"responses":{"404":{"error":\n"must not leak"}}}'],
+  ['ts', 'export const error_response = {\n  ["error"]:\n    `must not leak`\n} as const;'],
+  ['jsx', 'export const error_response = {error: "must not leak"};'],
+  ['mjs', 'export const error_response = {error: "must not leak"};'],
+  ['yml', 'text: &text must not leak\nresponses:\n  404:\n    error: *text']
+])('detects multiline and aliased raw errors in %s without prose-word exemptions', async (extension, source) => {
+  await withRepositoryRoot({ [`contracts/error-envelope.${extension}`]: source }, async repositoryRoot => {
+    const diagnostics = await validateRepositoryErrorEnvelopeContract({ repositoryRoot, repositoryServiceContract: {} });
+    expect(diagnostics.some(diagnostic => diagnostic.path.startsWith('line.') && diagnostic.message.includes('raw string'))).toBe(true);
+  });
+});
+
+test('does not treat comments, strings and Markdown examples as error objects', async () => {
+  await withRepositoryRoot({
+    'contracts/notes.ts': '/* error: "fake" */\nconst example = `error: "also fake"`;\nexport const safe = true;',
+    'product-spec.md': 'Forbidden example: {"error": "fake"}',
+    'contracts/error-envelope.yaml': '# error: "fake"\nerror_envelope:\n  required_fields: [code, message, request_id]\n'
+  }, async repositoryRoot => {
+    expect(await validateRepositoryErrorEnvelopeContract({ repositoryRoot, repositoryServiceContract: {} })).toEqual([]);
+  });
+});
+
+test('comments and unrelated objects cannot provide required envelope fields', async () => {
+  await withRepositoryRoot({ 'contracts/error-envelope.yaml':
+    '# code message request_id\nmetadata: {code: ok, message: info, request_id: id}\nerror: {message: missing fields}\n'
+  }, async repositoryRoot => {
+    const diagnostics = await validateRepositoryErrorEnvelopeContract({ repositoryRoot, repositoryServiceContract: {} });
+    expect(diagnostics.find(diagnostic => diagnostic.path === 'error_envelope.required_fields')?.message)
+      .toContain('`code`, `request_id`');
+  });
+});
+
+test('reports malformed and cyclic contracts as file diagnostics and continues other files', async () => {
+  await withRepositoryRoot({
+    'contracts/broken.yaml': 'value: [',
+    'contracts/cycle.yaml': 'cycle: &cycle {self: *cycle}',
+    'contracts/errors.ts': 'export const error_response = { error: "bad" };'
+  }, async repositoryRoot => {
+    const diagnostics = await validateRepositoryErrorEnvelopeContract({ repositoryRoot, repositoryServiceContract: {} });
+    expect(diagnostics.filter(diagnostic => diagnostic.path === 'document').map(diagnostic => diagnostic.file))
+      .toEqual(['contracts/broken.yaml', 'contracts/cycle.yaml']);
+    expect(diagnostics.some(diagnostic => diagnostic.file === 'contracts/errors.ts' && diagnostic.path === 'line.1')).toBe(true);
+  });
+});
+
 describe('cross-cutting error envelope rules', () => {
   test('skips repositories without public API or error contract files', async () => {
     await withRepositoryRoot({}, async (repositoryRoot) => {
