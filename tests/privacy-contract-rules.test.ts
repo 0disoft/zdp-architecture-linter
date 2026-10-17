@@ -979,6 +979,26 @@ it('privacy broker placeholder', () => {
     );
   });
 
+  test.each(['it.skip', 'it.todo', 'it.skipIf(true)', 'it.runIf(false)'])(
+    'fails when privacy broker test proof uses %s declarations', async (declaration) => {
+      const files = createValidPrivacyFiles();
+      files['tests/privacy-contracts.test.ts'] = files['tests/privacy-contracts.test.ts']!.replaceAll('it(', `${declaration}(`);
+      await withRepositoryRoot(files, async (repositoryRoot) => {
+        const diagnostics = await validateRepositoryPrivacyContract({
+          repositoryRoot,
+          repositoryServiceContract: createPrivacyServiceContract()
+        });
+        expect(diagnostics).toContainEqual({
+          ruleId: 'ZDP-PRIVACY-001',
+          severity: 'error',
+          file: 'tests/privacy-contracts.test.ts',
+          path: 'source',
+          message: 'Privacy broker checker source must include test case `validates the committed privacy broker contracts`.'
+        });
+      });
+    }
+  );
+
   test('fails when privacy broker runtime skeleton files and source drift', async () => {
     await withRepositoryRoot(
       {

@@ -25,6 +25,57 @@ test('does not accept parser recovery as executable proof', () => {
   expect(stripCommentsAndStringLiterals(source).trim()).toBe('');
 });
 
+test('excludes skipped and pending tests through fluent and computed modifiers', () => {
+  const source = [
+    'test.skip("skipped", () => { test("nested skipped", () => {}); });',
+    'it.todo("pending");',
+    'test["skip"]("computed skip", () => {});',
+    'it[`todo`]("computed todo", () => {});',
+    'test.only.skip("only skipped", () => {});',
+    'test.skip.each([1])("skipped parameters", () => {});',
+    'it.each([1]).skip("parameters skipped", () => {});',
+    'test.todo.each([1])("pending parameters", () => {});',
+    'test.concurrent("active concurrent", () => {});',
+    'it.only("active only", () => {});',
+    'test.each([1])("active parameters", () => {});'
+  ].join('\n');
+  expect(extractTestCallNames(source)).toEqual(['active concurrent', 'active only', 'active parameters']);
+});
+
+test('accepts conditional tests only when a literal boolean enables them', () => {
+  const source = [
+    'test.skipIf(true)("disabled skipIf", () => {});',
+    'it.runIf(false)("disabled runIf", () => {});',
+    'test.skipIf(process.env.CI)("unknown skipIf", () => {});',
+    'it.runIf(enabled)("unknown runIf", () => {});',
+    'test.skipIf()("missing condition", () => {});',
+    'test.runIf(...conditions)("spread condition", () => {});',
+    'test.skipIf(true).each([1])("disabled parameters", () => {});',
+    'test.skipIf(false)("enabled skipIf", () => {});',
+    'it.runIf(true as boolean)("enabled runIf", () => {});',
+    'test.skipIf(false).each([1])("enabled parameters", () => {});',
+    'test.skip.runIf(true)("still skipped", () => {});'
+  ].join('\n');
+  expect(extractTestCallNames(source)).toEqual(['enabled skipIf', 'enabled runIf', 'enabled parameters']);
+});
+
+test('excludes descendants of inactive suites and resumes collecting after them', () => {
+  const source = [
+    'describe.skip("skipped suite", () => {',
+    '  describe("nested suite", () => { it("nested skipped", () => {}); });',
+    '  test("also skipped", () => { expect(value()).toBe(true); });',
+    '});',
+    'describe.todo("pending suite", () => { test("pending", () => {}); });',
+    'describe.skip.each([1])("skipped parameters", () => { it("skipped parameter case", () => {}); });',
+    'describe.runIf(enabled)("unknown suite", () => { test("unknown", () => {}); });',
+    'describe.skipIf(true)("disabled suite", () => { test("disabled", () => {}); });',
+    'describe.skipIf(false)("enabled suite", () => { it("enabled", () => {}); });',
+    'describe("active suite", () => { it.skip("skipped child", () => {}); test("active child", () => {}); });',
+    'test("after suites", () => {});'
+  ].join('\n');
+  expect(extractTestCallNames(source)).toEqual(['enabled', 'active child', 'after suites']);
+});
+
 test('uses JSX nodes and UTF-16 locations while retaining executable expressions', () => {
   const source = 'const emoji = "😀";\r\nconst element = <div>fakeProof {realProof()}</div>;';
   const masked = stripCommentsAndStringLiterals(source, 'proof.tsx');
