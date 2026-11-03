@@ -357,3 +357,5 @@ bun src/cli.ts normalize --architecture <zdp-architecture-path> --out generated/
 bun src/cli.ts list repos --architecture <zdp-architecture-path> --stage deploy_unit --agent-review-status included --json
 bun src/cli.ts list services --architecture <zdp-architecture-path> --repo zdp-core-platform --json
 ```
+
+Saylo 소비자는 ADR 0096과 `docs/04-frontend-architecture.md`에 따라 공개 npm 패키지·카탈로그 완전성·생성 타입을 검사한다. 기존 내부 localization provider 자체 규칙은 유지하며, Saylo 소비자에는 provider checkout이나 전용 토큰을 요구하지 않는다.

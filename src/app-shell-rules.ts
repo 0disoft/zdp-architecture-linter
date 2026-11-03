@@ -1,3 +1,4 @@
+import { validateSayloConsumer } from './saylo-consumer-rules.ts';
 import { collectRepositoryFiles, readRepositoryText, repositoryFiles } from './repository-file-index.ts';
 import { parse } from 'yaml';
 import type { Diagnostic } from './diagnostics.ts';
@@ -184,12 +185,13 @@ export async function validateRepositoryAppShellContract(input: {
 
   if (contract.value !== null) {
     diagnostics.push(...validateAppShellContract(contract.value));
+    if (usesSaylo(contract.value)) diagnostics.push(...await validateSayloConsumer(input.repositoryRoot, 'ZDP-APP-001'));
   }
 
   diagnostics.push(
     ...validateServiceContractIncludes(input.repositoryServiceContract, contract.value)
   );
-  diagnostics.push(...(await validateCiWorkflowIncludes(input.repositoryRoot)));
+  diagnostics.push(...(await validateCiWorkflowIncludes(input.repositoryRoot, usesSaylo(contract.value))));
   diagnostics.push(...(await validateSourceBoundaries(input.repositoryRoot, contract.value)));
 
   return diagnostics;
@@ -435,12 +437,12 @@ function validateLocalizationCanary(value: unknown): readonly Diagnostic[] {
   const scope = readStringField(canary, 'scope');
   const rollbackBoundary = readStringField(canary, 'rollback_boundary');
 
-  if (provider !== 'zdp-platform-localization') {
+  if (provider !== 'zdp-platform-localization' && provider !== '@0disoft/saylo-core') {
     diagnostics.push(
       createAppShellDiagnostic(
         APP_SHELL_CONTRACT_FILE,
         'localization_canary.provider',
-        'App shell localization canary provider must be `zdp-platform-localization`.'
+        'App shell localization canary provider must be `@0disoft/saylo-core` or the legacy `zdp-platform-localization`.'
       )
     );
   }
@@ -578,7 +580,7 @@ function validateServiceContractIncludes(
     'status'
   );
   const requiredSnippets = [
-    ...REQUIRED_SERVICE_CONTRACT_SNIPPETS,
+    ...REQUIRED_SERVICE_CONTRACT_SNIPPETS.filter(snippet => !usesSaylo(appShellContract) || !['platform-localization', 'fixture catalog diagnostics 0', 'generated large-catalog diagnostics 0', 'production fallback 0'].includes(snippet)),
     ...(promotionStatus === PARTIAL_AUTH_ROUTE_PROMOTION_STATUS
       ? REQUIRED_PARTIAL_AUTH_SERVICE_SNIPPETS
       : REQUIRED_BLOCKED_AUTH_SERVICE_SNIPPETS)
@@ -602,7 +604,8 @@ function validateServiceContractIncludes(
 }
 
 async function validateCiWorkflowIncludes(
-  repositoryRoot: string
+  repositoryRoot: string,
+  saylo = false
 ): Promise<readonly Diagnostic[]> {
   let source: string;
 
@@ -618,7 +621,7 @@ async function validateCiWorkflowIncludes(
 
   const diagnostics: Diagnostic[] = [];
 
-  for (const snippet of REQUIRED_CI_WORKFLOW_SNIPPETS) {
+  for (const snippet of REQUIRED_CI_WORKFLOW_SNIPPETS.filter(snippet => !saylo || (!snippet.includes('localization') && !snippet.includes('ZDP_CI_READ_TOKEN')))) {
     if (source.includes(snippet)) {
       continue;
     }
@@ -965,4 +968,8 @@ function stringify(value: unknown): string {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function usesSaylo(contract: unknown): boolean {
+  return readStringField(readRecordPath(contract, 'localization_canary'), 'provider') === '@0disoft/saylo-core';
 }

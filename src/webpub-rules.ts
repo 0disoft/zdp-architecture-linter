@@ -1,3 +1,4 @@
+import { validateSayloConsumer } from './saylo-consumer-rules.ts';
 import { readRepositoryText } from './repository-file-index.ts';
 import type { Diagnostic } from './diagnostics.ts';
 
@@ -442,6 +443,8 @@ async function validateWebPublicOperationalGates(
 ): Promise<readonly Diagnostic[]> {
   const diagnostics: Diagnostic[] = [];
   const glossaryDormant = isWebPublicGlossaryDormant(repositoryServiceContract);
+  const saylo = (await readOptionalTextFile(repositoryRoot, 'package.json'))?.includes('"@0disoft/saylo-core"') === true;
+  if (saylo) diagnostics.push(...await validateSayloConsumer(repositoryRoot, WEBPUB_CONTRACT_RULE_ID));
 
   for (const file of REQUIRED_WEB_PUBLIC_FILES) {
     const source = await readOptionalTextFile(repositoryRoot, file);
@@ -463,7 +466,7 @@ async function validateWebPublicOperationalGates(
       repositoryRoot,
       file: 'scripts/check-localization.ts',
       path: 'scripts.check-localization',
-      snippets: REQUIRED_LOCALIZATION_CHECK_SNIPPETS,
+      snippets: saylo ? ['@0disoft/saylo-core', 'loadProjectConfig', 'scanCatalogs', 'renderTypes', 'requireCompleteTranslations'] : REQUIRED_LOCALIZATION_CHECK_SNIPPETS,
       description:
         'zdp-web-public localization check must prove strict production compile and zero fallback messages'
     }))
@@ -508,7 +511,7 @@ async function validateWebPublicOperationalGates(
       source: stringify(repositoryServiceContract),
       file: 'service.yaml',
       path: 'service.contract',
-      snippets: REQUIRED_WEB_PUBLIC_SERVICE_SNIPPETS,
+      snippets: REQUIRED_WEB_PUBLIC_SERVICE_SNIPPETS.filter(snippet => !saylo || !snippet.includes('zdp-platform-localization')),
       description:
         'zdp-web-public service contract must document localization gates'
     })
@@ -531,7 +534,7 @@ async function validateWebPublicOperationalGates(
       repositoryRoot,
       file: '.github/workflows/ci.yml',
       path: 'github.workflow.ci',
-      snippets: REQUIRED_WEB_PUBLIC_CI_SNIPPETS,
+      snippets: REQUIRED_WEB_PUBLIC_CI_SNIPPETS.filter(snippet => !saylo || (!snippet.includes('localization') && !snippet.includes('ZDP_CI_READ_TOKEN') && !snippet.includes('--no-save'))),
       description:
         'zdp-web-public CI workflow must install private sibling providers and run public site check/build'
     }))

@@ -16,6 +16,22 @@ describe('app shell contract rules', () => {
     });
   });
 
+  test.each([true, false])('Saylo registry consumers enforce translation completeness (%s)', async complete => {
+    const files = createValidAppShellFiles();
+    files['contracts/app-shell.yaml'] = files['contracts/app-shell.yaml']!.replace('provider: zdp-platform-localization', 'provider: "@0disoft/saylo-core"');
+    files['.github/workflows/ci.yml'] = files['.github/workflows/ci.yml']!
+      .replace(/      - name: Checkout localization platform[\s\S]*?(?=      - name: Setup Bun)/, '')
+      .replace(/      - name: Install localization platform dependencies[\s\S]*?(?=      - name: Install web apps dependencies)/, '');
+    files['saylo.config.json'] = JSON.stringify({ baseLocale: 'ko', checkLocales: ['ko'], requireCompleteTranslations: complete, typegen: { outFile: 'src/lib/saylo.generated.d.ts' } });
+    files['package.json'] = JSON.stringify({ dependencies: { '@0disoft/saylo-core': '^0.1.0-alpha.9' }, devDependencies: { '@0disoft/saylo-typegen': '^0.1.0-alpha.9' }, scripts: { 'check:localization': 'bun scripts/check-localization.ts' } });
+    await withRepositoryRoot(files, async repositoryRoot => {
+      const diagnostics = await validateRepositoryAppShellContract({ repositoryRoot,
+        repositoryServiceContract: JSON.parse(JSON.stringify(createWebAppsServiceContract()).replaceAll('zdp-platform-localization', 'Saylo').replaceAll('platform-localization', 'Saylo')) });
+      if (complete) expect(diagnostics).toEqual([]);
+      else expect(diagnostics.some(diagnostic => diagnostic.path === 'localization.saylo')).toBe(true);
+    });
+  });
+
   test('allows only localized password login and signup in the bounded staging state', async () => {
     await withRepositoryRoot(createPartialAuthAppShellFiles(), async (repositoryRoot) => {
       const diagnostics = await validateRepositoryAppShellContract({

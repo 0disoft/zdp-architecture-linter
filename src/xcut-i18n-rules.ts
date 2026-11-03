@@ -41,7 +41,7 @@ const REVIEWED_FILE_EXTENSIONS = [
 ] as const;
 
 const MESSAGE_KEY_CONTRACT_PATTERN =
-  /\b(?:message[_ -]?keys?|message key contract|i18n contract|localization catalog|check:localization|@zdp\/i18n-contract|platform-localization|zdp-platform-localization)\b/i;
+  /\b(?:message[_ -]?keys?|message key contract|i18n contract|localization catalog|check:localization|@zdp\/i18n-contract|platform-localization|zdp-platform-localization|saylo)\b/i;
 const ACTIVE_LOCALE_DECLARATION_PATTERN =
   /\b(?:active[_ -]?locales?|locales\.active|active locale)\b/i;
 const ZERO_FALLBACK_PROOF_PATTERN =
@@ -80,7 +80,7 @@ export async function validateRepositoryI18nContract(input: {
   const hasMessageKeys = MESSAGE_KEY_CONTRACT_PATTERN.test(narrative) || analyses.some(analysis =>
     analysis.fields.some(field => /^(?:message_?keys?|message_keys_required|i18n_contract|localization_catalog)$/i.test(field.key) &&
       (field.value.kind !== 'scalar' || meaningful(field.value.value))) ||
-    /\b(?:platform-localization|zdp-platform-localization|@zdp\/i18n-contract|check:localization)\b/.test(analysis.evidence));
+    /\b(?:platform-localization|zdp-platform-localization|saylo|@zdp\/i18n-contract|check:localization)\b/.test(analysis.evidence));
   const diagnosticFile = files.includes('service.yaml') ? 'service.yaml' : 'service.yml';
   if (isUserFacingRepositoryContract(input.repositoryServiceContract) && !hasMessageKeys) {
     diagnostics.push(createI18nDiagnostic({ ruleId: MESSAGE_KEY_RULE_ID, file: diagnosticFile, path: 'i18n.message_keys_required',
