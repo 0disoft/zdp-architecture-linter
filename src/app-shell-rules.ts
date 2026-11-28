@@ -621,7 +621,14 @@ async function validateCiWorkflowIncludes(
 
   const diagnostics: Diagnostic[] = [];
 
-  for (const snippet of REQUIRED_CI_WORKFLOW_SNIPPETS.filter(snippet => !saylo || (!snippet.includes('localization') && !snippet.includes('ZDP_CI_READ_TOKEN')))) {
+  const legacyLocalizationSteps = new Set<string>([
+    '0disoft/zdp-platform-localization',
+    'secrets.ZDP_CI_READ_TOKEN || github.token',
+    'projects/zdp-platforms/platform/zdp-platform-localization',
+    'Install localization platform dependencies'
+  ]);
+  for (const snippet of REQUIRED_CI_WORKFLOW_SNIPPETS) {
+    if (saylo && legacyLocalizationSteps.has(snippet)) continue;
     if (source.includes(snippet)) {
       continue;
     }

@@ -16,14 +16,22 @@ export async function validateSayloConsumer(repositoryRoot: string, ruleId: stri
       } else {
         const packages = { ...value.dependencies, ...value.devDependencies };
         for (const name of ['core', 'typegen']) {
-          if (typeof packages[`@0disoft/saylo-${name}`] !== 'string' || packages[`@0disoft/saylo-${name}`].startsWith('file:')) {
+          const version = packages[`@0disoft/saylo-${name}`];
+          if (typeof version !== 'string' || !/^[~^]?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) {
             throw new Error('Saylo consumers must install core and typegen from the public registry.');
           }
         }
         if (Object.keys(packages).some(name => name.startsWith('@zdp/localization-'))) {
           throw new Error('Saylo consumers must remove legacy localization packages.');
         }
-        if (!value.scripts?.['check:localization']) throw new Error('Saylo consumers must expose check:localization.');
+        const localizationCheck = value.scripts?.['check:localization'];
+        if (typeof localizationCheck !== 'string' || !localizationCheck.trim()) {
+          throw new Error('Saylo consumers must expose check:localization.');
+        }
+        if (ruleId === 'ZDP-APP-001' &&
+            (typeof value.scripts.check !== 'string' || !value.scripts.check.includes('check:localization'))) {
+          throw new Error('The app shell check script must run check:localization.');
+        }
       }
     } catch (error) {
       diagnostics.push({ ruleId, severity: 'error', file, path: 'localization.saylo',
